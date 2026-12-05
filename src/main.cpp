@@ -410,18 +410,12 @@ void ResetGame();
 bool g_InteractPressed = false; // E
 bool g_ConfirmPressed  = false; // ENTER
 
-// Distância no plano XZ (ignora a altura).
-float FlatDistance(glm::vec3 a, glm::vec3 b)
-{
-    return glm::length(glm::vec2(a.x - b.x, a.z - b.z));
-}
-
 // Distância do jogador até o portão mais próximo.
 float NearestGateDistance()
 {
     float best = 1e9f;
     for (const Gate& gate : g_Gates)
-        best = std::min(best, FlatDistance(gate.pos, g_PlayerPos));
+        best = std::min(best, DistanceXZ(gate.pos, g_PlayerPos));
     return best;
 }
 
@@ -1115,7 +1109,7 @@ int main(int argc, char* argv[])
                 else if (g_CaptureTimer > 0.0f)  msg = g_KeyLost ? "CAUGHT! The key went back to its place."
                                                                  : "CAUGHT! Back to the start...";
                 else if (g_PlayerHidden)         msg = "HIDDEN  (move to leave)";
-                else if (!g_StaffTaken && FlatDistance(g_StaffPos, g_PlayerPos) < STAFF_REACH)
+                else if (!g_StaffTaken && CirclesIntersectXZ(g_PlayerPos, 0.0f, g_StaffPos, STAFF_REACH))
                                                  msg = "E: take the magic staff";
                 else if (!g_HasKey && NearestGateDistance() < GATE_OPEN_DISTANCE)
                                                  msg = "The gate is locked. Find the key!";
@@ -2802,9 +2796,9 @@ void UpdateVision(float delta_t)
         glm::vec3 to_player = head - eye;
         const float dist = glm::length(to_player);
 
-        // Encostar no esqueleto: captura imediata.
-        const glm::vec3 flat = g_PlayerPos - sk.pos;
-        if (glm::length(glm::vec3(flat.x, 0.0f, flat.z)) < CATCH_DISTANCE)
+        // Encostar no esqueleto (cilindro do jogador x cilindro do
+        // esqueleto, em collisions.cpp): captura imediata.
+        if (CirclesIntersectXZ(g_PlayerPos, PLAYER_HALF_SIZE, sk.pos, CATCH_DISTANCE - PLAYER_HALF_SIZE))
         {
             g_Alert = 1.0f;
             sk.sees_player = true;
@@ -2864,9 +2858,7 @@ bool NearHideSpot()
 {
     for (const HideSpot& h : g_HideSpots)
     {
-        const float dx = std::max(std::max(h.box.min.x - g_PlayerPos.x, 0.0f), g_PlayerPos.x - h.box.max.x);
-        const float dz = std::max(std::max(h.box.min.z - g_PlayerPos.z, 0.0f), g_PlayerPos.z - h.box.max.z);
-        if (sqrtf(dx*dx + dz*dz) < HIDE_DISTANCE)
+        if (PointAABBDistanceXZ(g_PlayerPos, h.box) < HIDE_DISTANCE)
             return true;
     }
     return false;
@@ -2955,7 +2947,7 @@ void UpdateObjectives(GLFWwindow* window, float delta_t)
                     * Matrix_Rotate_Y(time * 2.0f)
                     * Matrix_Translate(-0.25f, 0.0f, 0.0f) // centro da argola
                     * Matrix_Rotate_Z(1.570796f);
-            if (FlatDistance(p.pos, g_PlayerPos) < PICKUP_DISTANCE && g_CaptureTimer <= 0.0f)
+            if (CirclesIntersectXZ(g_PlayerPos, 0.0f, p.pos, PICKUP_DISTANCE) && g_CaptureTimer <= 0.0f)
             {
                 p.taken = true;
                 g_Instances[p.instance].visible = false;
@@ -2966,11 +2958,11 @@ void UpdateObjectives(GLFWwindow* window, float delta_t)
 
         // Portões: com a chave, cada um abre ao chegar perto dele.
         for (Gate& gate : g_Gates)
-            if (g_HasKey && gate.opening == 0.0f && FlatDistance(gate.pos, g_PlayerPos) < GATE_OPEN_DISTANCE)
+            if (g_HasKey && gate.opening == 0.0f && CirclesIntersectXZ(g_PlayerPos, 0.0f, gate.pos, GATE_OPEN_DISTANCE))
                 gate.opening = 0.0001f;
 
         // E perto do cajado: pegar.
-        if (!g_StaffTaken && FlatDistance(g_StaffPos, g_PlayerPos) < STAFF_REACH && g_InteractPressed)
+        if (!g_StaffTaken && CirclesIntersectXZ(g_PlayerPos, 0.0f, g_StaffPos, STAFF_REACH) && g_InteractPressed)
         {
             g_StaffTaken = true;
             g_GameState  = ENDING;

@@ -70,3 +70,24 @@ bool Ray_AABB(glm::vec3 origin, glm::vec3 dir, const AABB& box, float& t_hit)
     t_hit = tmin;
     return true;
 }
+
+float DistanceXZ(glm::vec3 a, glm::vec3 b)
+{
+    const float dx = a.x - b.x;
+    const float dz = a.z - b.z;
+    return std::sqrt(dx*dx + dz*dz);
+}
+
+bool CirclesIntersectXZ(glm::vec3 center_a, float radius_a, glm::vec3 center_b, float radius_b)
+{
+    return DistanceXZ(center_a, center_b) < radius_a + radius_b;
+}
+
+float PointAABBDistanceXZ(glm::vec3 p, const AABB& box)
+{
+    // Em cada eixo, quanto o ponto está "fora" da caixa (0 se está dentro do
+    // intervalo [min, max] daquele eixo).
+    const float dx = std::max(std::max(box.min.x - p.x, 0.0f), p.x - box.max.x);
+    const float dz = std::max(std::max(box.min.z - p.z, 0.0f), p.z - box.max.z);
+    return std::sqrt(dx*dx + dz*dz);
+}
