@@ -27,6 +27,7 @@ uniform mat4 projection;
 #define SKELETON 5
 #define STAFF 6
 #define VISION_CONE 7
+#define SPECTRE 8
 uniform int object_id;
 
 // Parâmetros da axis-aligned bounding box (AABB) do modelo
@@ -178,6 +179,11 @@ void main()
     {
         Kd0 = texture(TextureImage5, texcoords).rgb;
     }
+    else if ( object_id == SPECTRE )
+    {
+        // Espectro: a textura do esqueleto, puxada para um azul fantasma.
+        Kd0 = mix(texture(TextureImage4, texcoords).rgb, vec3(0.55, 0.8, 1.0), 0.6);
+    }
 
     vec3 surface_normal = normalize(normal.xyz);
     vec3 view_direction = normalize(camera_position.xyz - p.xyz);
@@ -207,6 +213,10 @@ void main()
     if ( object_id == SKELETON )
         lighting += 0.18 * Kd0;
 
+    // O espectro brilha com luz própria (azulada), visível mesmo no escuro.
+    if ( object_id == SPECTRE )
+        lighting += Kd0 * 0.6;
+
     // O cajado é mágico: brilha com luz própria esverdeada.
     if ( object_id == STAFF )
         lighting += Kd0 * vec3(0.5, 1.2, 0.6);
@@ -234,6 +244,11 @@ void main()
     //    transparentes que estão mais longe da câmera).
     // Alpha default = 1 = 100% opaco = 0% transparente
     color.a = 1;
+
+    // O espectro é semitransparente: alpha 0.45 (55% do que está atrás dele
+    // aparece). Ele é desenhado depois dos objetos opacos, com blending.
+    if ( object_id == SPECTRE )
+        color.a = 0.45;
 
     // Cor final com correção gamma, considerando monitor sRGB.
     // Veja https://en.wikipedia.org/w/index.php?title=Gamma_correction&oldid=751281772#Windows.2C_Mac.2C_sRGB_and_TV.2Fvideo_standard_gammas

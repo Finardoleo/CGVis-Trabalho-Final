@@ -449,8 +449,24 @@ bool AnyGateOpened()
     return false;
 }
 
+// Espectro: um fantasma semitransparente (desenhado com alpha blending) que
+// flutua em volta do cajado, na sala do tesouro. O caminho dele é uma curva
+// fechada formada por curvas de Bézier cúbicas, bem curva no plano e subindo e
+// descendo em altura (não é um caminho reto).
+struct Spectre
+{
+    std::vector<CubicBezier> path;
+    float     u   = 0.0f; // posição na curva: parte inteira = trecho, fração = t
+    glm::vec3 pos = glm::vec3(0.0f);
+    float     yaw = 0.0f;
+};
+Spectre g_Spectre;
+const float SPECTRE_SPEED = 2.2f;
+
 void BuildSkeletons();
 void UpdateSkeletons(float delta_t, float time);
+void BuildSpectre();
+void UpdateSpectre(float delta_t);
 void BuildDungeon();
 bool PlayerCollides(glm::vec3 feet_position);
 bool RayHitsColliders(glm::vec3 origin, glm::vec3 dir, float max_t, float& t_hit);
@@ -653,6 +669,7 @@ int main(int argc, char* argv[])
 
         BuildDungeon();
         BuildSkeletons();
+        BuildSpectre();
         CreateVisionConeMesh();
 
         g_CameraDistance = 5.5f;
@@ -722,6 +739,7 @@ int main(int argc, char* argv[])
                 else
                     UpdatePlayer(window, delta_t);
                 UpdateSkeletons(delta_t, current_time);
+                UpdateSpectre(delta_t);
                 if (!g_FreeCamera)
                     UpdateVision(delta_t);
             }
@@ -995,6 +1013,7 @@ int main(int argc, char* argv[])
         #define ROGUE 4
         #define SKELETON 5
         #define STAFF 6
+        #define SPECTRE 8
 
         if (dungeon_preview)
         {
@@ -1064,6 +1083,19 @@ int main(int argc, char* argv[])
             glEnable(GL_BLEND);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             glDepthMask(GL_FALSE);
+
+            // Espectro (transparente): mesma malha do esqueleto, com
+            // T * R * S, na posição atual da curva de Bézier.
+            {
+                const float ks = SKELETON_MODEL_SCALE;
+                model = Matrix_Translate(g_Spectre.pos.x, g_Spectre.pos.y, g_Spectre.pos.z)
+                      * Matrix_Rotate_Y(g_Spectre.yaw)
+                      * Matrix_Scale(ks, ks, ks);
+                glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model));
+                glUniform1i(g_object_id_uniform, SPECTRE);
+                DrawVirtualObject("skeleton");
+            }
+
             for (const Skeleton& sk : g_Skeletons)
                 if (glm::length(sk.pos - g_PlayerPos) < 40.0f)
                     DrawVisionCone(sk, g_model_uniform, g_object_id_uniform);
@@ -2749,6 +2781,49 @@ void BuildSkeletons()
         sk.sees_player = false;
         g_Skeletons.push_back(sk);
     }
+}
+
+// Monta o caminho do espectro: 8 pontos de passagem em volta do cajado, em
+// ângulos de 45 em 45 graus. O raio alterna entre 6.9 e 7.9 (os pontos mais
+// afastados ficam nas diagonais, onde estão os pilares) e a altura alterna
+// entre 0.8 e 1.7: a curva ondula no plano e em altura. Os pontos de
+// controle de cada trecho de Bézier cúbica vêm de BuildBezierPath.
+void BuildSpectre()
+{
+    const glm::vec3 center(g_StaffPos.x, 0.0f, g_StaffPos.z);
+    std::vector<glm::vec3> points;
+    for (int k = 0; k < 8; ++k)
+    {
+        const float angle  = k * 0.785398f; // 45 graus
+        const float radius = (k % 2 == 1) ? 7.9f : 6.9f;
+        const float height = (k % 2 == 1) ? 1.7f : 0.8f;
+        points.push_back(center + glm::vec3(radius * sinf(angle), height, radius * cosf(angle)));
+    }
+    g_Spectre.path = BuildBezierPath(points, true);
+    g_Spectre.u    = 0.0f;
+    g_Spectre.pos  = points[0];
+}
+
+// Move o espectro ao longo da curva com velocidade constante (mesma ideia
+// dos patrulheiros: o passo em t é distância / |B'(t)|).
+void UpdateSpectre(float delta_t)
+{
+    const int segments = (int)g_Spectre.path.size();
+    if (segments == 0) return;
+
+    int   seg = std::min((int)g_Spectre.u, segments - 1);
+    float t   = g_Spectre.u - seg;
+    const float curve_speed = std::max(glm::length(g_Spectre.path[seg].Tangent(t)), 0.01f);
+    g_Spectre.u += (SPECTRE_SPEED * delta_t) / curve_speed;
+    while (g_Spectre.u >= segments) g_Spectre.u -= segments;
+
+    seg = std::min((int)g_Spectre.u, segments - 1);
+    t   = g_Spectre.u - seg;
+    g_Spectre.pos = g_Spectre.path[seg].Point(t);
+
+    // Olha na direção em que flutua (tangente da curva, no plano XZ).
+    const glm::vec3 dir = g_Spectre.path[seg].Tangent(t);
+    g_Spectre.yaw = atan2f(dir.x, dir.z);
 }
 
 // Gira 'current' em direção a 'target' (ângulos em radianos) pelo caminho
