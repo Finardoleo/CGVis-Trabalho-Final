@@ -1,9 +1,9 @@
 https://polyhaven.com/a/rocky_terrain_02
 https://polyhaven.com/a/red_brick
 KayKit Dungeon Remastered (Kay Lousberg, CC0): https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0
-  -> data/kaykit_dungeon/ (paredes, chão, baú, tochas, caixotes, barris, pilares, moedas, chave, porta)
+  -> data/kaykit_dungeon/ (paredes, pisos, baús, tochas, caixotes, barris, pilares, estandartes, velas, coluna, moedas, chave, portão)
 KayKit Character Pack: Adventurers (Kay Lousberg, CC0): https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0
   -> data/kaykit_characters/rogue.obj (convertido de Rogue_Hooded.glb para .obj na pose "Unarmed_Idle")
 KayKit Character Pack: Skeletons (Kay Lousberg, CC0): https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0
-  -> data/kaykit_characters/skeleton.obj (Skeleton_Rogue, pose "Walking_A") e skeleton_warrior.obj (Skeleton_Warrior, pose "Idle_Combat")
+  -> data/kaykit_characters/skeleton.obj (Skeleton_Rogue, pose "Walking_A"), skeleton_down.obj (Skeleton_Rogue, pose "Skeletons_Inactive_Floor_Pose") e skeleton_warrior.obj (Skeleton_Warrior, pose "Idle_Combat")
   -> data/kaykit_characters/staff.obj (cajado, convertido de staff.gltf) e mage_texture.png

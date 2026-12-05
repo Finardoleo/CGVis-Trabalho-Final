@@ -290,7 +290,7 @@ const char* DUNGEON_MAP[] = {
     "#.###.####G##.#.#.#",
     "#b....#$...$#c#.#$#",
     "###.#.#.P.P.#.#.###",
-    "#...#c#..Z..G.#...#",
+    "#B..#c#..Z..G.#...#",
     "#.#.#.#.P.P.#.#.#.#",
     "#..b#.#$...$#.#.#.#",
     "###.#.#######.#.#.#",
@@ -348,6 +348,9 @@ struct Skeleton
 
     // Visão: true se o esqueleto está vendo o jogador neste quadro.
     bool sees_player;
+
+    // > 0 enquanto está caído (derrubado pela lanterna): não anda nem vê.
+    float stun_timer = 0.0f;
 };
 std::vector<Skeleton> g_Skeletons;
 
@@ -426,6 +429,49 @@ const float FLASH_TIME  = 2.2f; // fim do clarão (tela totalmente branca)
 
 void UpdateObjectives(GLFWwindow* window, float delta_t);
 void ResetGame();
+
+// Baú ('B' no mapa): com E, o jogador encontra uma lanterna mágica com
+// LANTERN_CHARGES usos. Com L, a lanterna solta um clarão que derruba os
+// esqueletos próximos (que estejam à vista) por STUN_TIME segundos. Perto do
+// fim desse tempo, o espectro aparece sobre o esqueleto caído e o ressuscita.
+AABB  g_ChestBox;
+bool  g_HasChest = false, g_ChestOpened = false;
+int   g_LanternCharges = 0;
+float g_FlashTimer = 0.0f;   // > 0 enquanto o clarão da lanterna está aceso
+float g_MessageTimer = 0.0f; // > 0 enquanto a mensagem do baú aparece
+bool  g_LanternPressed = false;
+const int   LANTERN_CHARGES = 3;
+const float LANTERN_RADIUS  = 7.0f;
+const float FLASH_DURATION  = 0.6f;
+const float STUN_TIME       = 8.0f;
+const float REVIVE_TIME     = 2.0f; // últimos segundos: o espectro aparece
+void UseLantern();
+
+// Partículas de poeira: soltas pelos pés do jogador enquanto ele anda. Cada
+// uma tem posição, velocidade e tempo de vida; sobem, caem pela gravidade e
+// vão sumindo (alpha diminui com o tempo). São desenhadas como quadrados
+// sempre virados para a câmera ("billboards").
+struct Particle
+{
+    glm::vec3 pos, vel;
+    float life, max_life, size;
+};
+std::vector<Particle> g_Particles;
+bool  g_PlayerMoving = false;
+float g_ParticleSpawnAccumulator = 0.0f;
+void UpdateParticles(float delta_t);
+
+// Malha dinâmica genérica para desenhos de cor sólida (minimapa, olho,
+// partículas): os vértices são enviados a cada desenho.
+GLuint g_FlatVAO = 0, g_FlatVBO = 0;
+const int FLAT_MAX_VERTICES = 20000;
+void CreateFlatMesh();
+void DrawFlat(const std::vector<float>& vertices, GLenum mode, glm::vec4 color);
+
+// Minimapa e indicador de visibilidade (olho) no canto da tela.
+const float MINIMAP_RANGE = 22.0f;  // metade da largura mostrada (unidades do mundo)
+float g_EyeOpenness = 0.5f;          // 0 = fechado, 1 = arregalado
+void DrawMinimapAndEye(GLFWwindow* window, float delta_t);
 
 // Teclas de ação lidas como evento (no KeyCallback), para nenhum toque
 // rápido se perder entre dois quadros.
@@ -662,6 +708,11 @@ int main(int argc, char* argv[])
         ComputeNormals(&warrior_model);
         BuildTrianglesAndAddToVirtualScene(&warrior_model);
 
+        // Esqueleto caído (derrubado pela lanterna).
+        ObjModel down_model("../../data/kaykit_characters/skeleton_down.obj");
+        ComputeNormals(&down_model);
+        BuildTrianglesAndAddToVirtualScene(&down_model);
+
         // O cajado mágico (prêmio da sala do tesouro).
         ObjModel staff_model("../../data/kaykit_characters/staff.obj");
         ComputeNormals(&staff_model);
@@ -671,6 +722,7 @@ int main(int argc, char* argv[])
         BuildSkeletons();
         BuildSpectre();
         CreateVisionConeMesh();
+        CreateFlatMesh();
 
         g_CameraDistance = 5.5f;
         g_CameraPhi = 0.50f;
@@ -740,6 +792,7 @@ int main(int argc, char* argv[])
                     UpdatePlayer(window, delta_t);
                 UpdateSkeletons(delta_t, current_time);
                 UpdateSpectre(delta_t);
+                UpdateParticles(delta_t);
                 if (!g_FreeCamera)
                     UpdateVision(delta_t);
             }
@@ -942,8 +995,10 @@ int main(int argc, char* argv[])
             std::vector<int> order;
             for (size_t i = 0; i < g_TorchLights.size(); ++i) order.push_back((int)i);
             order.push_back(-1);
+            if (g_FlashTimer > 0.0f) order.push_back(-2);
             auto light_pos = [](int i) {
                 if (i >= 0) return g_TorchLights[i];
+                if (i == -2) return g_PlayerPos + glm::vec3(0.0f, 1.8f, 0.0f);
                 return g_StaffTaken ? g_PlayerPos + glm::vec3(0.0f, 3.0f, 0.0f) : g_StaffPos + glm::vec3(0.0f, 1.0f, 0.0f);
             };
             std::sort(order.begin(), order.end(), [&](int a, int b) {
@@ -955,7 +1010,12 @@ int main(int argc, char* argv[])
                 const int i = order[k];
                 const glm::vec3 lp = light_pos(i);
                 glm::vec3 color;
-                if (i < 0)
+                if (i == -2)
+                {
+                    // Clarão da lanterna: luz branca forte que se apaga.
+                    color = glm::vec3(9.0f, 9.0f, 8.0f) * (g_FlashTimer / FLASH_DURATION);
+                }
+                else if (i < 0)
                 {
                     // Luz mágica do cajado: verde e intensa, pulsando devagar.
                     const float pulse = 0.8f + 0.2f * sinf(current_time * 2.0f);
@@ -1003,6 +1063,8 @@ int main(int argc, char* argv[])
             const float w = std::max(0.0f, std::min(1.0f, (g_EndTimer - 0.4f) / (FLASH_TIME - 0.4f)));
             glUniform4f(g_tint_uniform, 1.0f, 1.0f, 0.95f, w);
         }
+        else if (dungeon_preview && g_FlashTimer > 0.0f)
+            glUniform4f(g_tint_uniform, 1.0f, 1.0f, 0.9f, 0.4f * g_FlashTimer / FLASH_DURATION);
         else
             glUniform4f(g_tint_uniform, 0.8f, 0.05f, 0.05f, (dungeon_preview && g_CaptureTimer > 0.0f) ? 0.55f : 0.0f);
 
@@ -1054,13 +1116,18 @@ int main(int argc, char* argv[])
             glUniform1i(g_object_id_uniform, SKELETON);
             for (const Skeleton& sk : g_Skeletons)
             {
-                const float bob = (sk.type == PATROL) ? 0.06f * fabsf(sinf(current_time * 6.0f + sk.phase)) : 0.0f;
+                const float bob = (sk.type == PATROL && sk.stun_timer <= 0.0f)
+                                ? 0.06f * fabsf(sinf(current_time * 6.0f + sk.phase)) : 0.0f;
                 const float ks = SKELETON_MODEL_SCALE;
                 model = Matrix_Translate(sk.pos.x, 0.05f + bob, sk.pos.z)
                       * Matrix_Rotate_Y(sk.yaw)
                       * Matrix_Scale(ks, ks, ks);
                 glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model));
-                DrawVirtualObject(sk.helmet ? "skeleton_warrior" : "skeleton");
+                // Caído: modelo do esqueleto desmontado (pilha de ossos).
+                if (sk.stun_timer > 0.0f)
+                    DrawVirtualObject("skeleton_down");
+                else
+                    DrawVirtualObject(sk.helmet ? "skeleton_warrior" : "skeleton");
             }
 
             // Cajado mágico: flutua (sobe e desce) e gira em torno de Y. Depois
@@ -1096,9 +1163,44 @@ int main(int argc, char* argv[])
                 DrawVirtualObject("skeleton");
             }
 
+            // Ressurreição: nos últimos REVIVE_TIME segundos da queda, o
+            // espectro aparece girando e descendo sobre o esqueleto caído.
             for (const Skeleton& sk : g_Skeletons)
-                if (glm::length(sk.pos - g_PlayerPos) < 40.0f)
+            {
+                if (sk.stun_timer <= 0.0f || sk.stun_timer > REVIVE_TIME) continue;
+                const float k  = 1.0f - sk.stun_timer / REVIVE_TIME; // 0 -> 1
+                const float ks = SKELETON_MODEL_SCALE;
+                model = Matrix_Translate(sk.pos.x, 2.2f - 1.6f * k, sk.pos.z)
+                      * Matrix_Rotate_Y(current_time * 4.0f)
+                      * Matrix_Scale(ks, ks, ks);
+                glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model));
+                glUniform1i(g_object_id_uniform, SPECTRE);
+                DrawVirtualObject("skeleton");
+            }
+
+            for (const Skeleton& sk : g_Skeletons)
+                if (sk.stun_timer <= 0.0f && glm::length(sk.pos - g_PlayerPos) < 40.0f)
                     DrawVisionCone(sk, g_model_uniform, g_object_id_uniform);
+
+            // Partículas de poeira (billboards): os vetores "direita" e "cima"
+            // da câmera são as linhas da parte 3x3 da matriz View. Cada
+            // partícula é um quadrado centrado na posição dela, montado com
+            // esses dois vetores, então fica sempre de frente para a câmera.
+            {
+                const glm::vec3 cam_right(view[0][0], view[1][0], view[2][0]);
+                const glm::vec3 cam_up   (view[0][1], view[1][1], view[2][1]);
+                for (const Particle& p : g_Particles)
+                {
+                    const float k = p.life / p.max_life; // 1 -> 0
+                    const glm::vec3 r = cam_right * p.size, u = cam_up * p.size;
+                    const glm::vec3 a = p.pos - r - u, b = p.pos + r - u, c = p.pos + r + u, d = p.pos - r + u;
+                    const std::vector<float> quad = {
+                        a.x, a.y, a.z, 1.0f,  b.x, b.y, b.z, 1.0f,  c.x, c.y, c.z, 1.0f,
+                        a.x, a.y, a.z, 1.0f,  c.x, c.y, c.z, 1.0f,  d.x, d.y, d.z, 1.0f,
+                    };
+                    DrawFlat(quad, GL_TRIANGLES, glm::vec4(0.78f, 0.70f, 0.56f, 0.55f * k));
+                }
+            }
             glDepthMask(GL_TRUE);
             glDisable(GL_BLEND);
         }
@@ -1127,21 +1229,28 @@ int main(int argc, char* argv[])
             DrawVirtualObject("the_plane");
         }
 
+        // Minimapa e olho (antes do texto, ainda com o nosso programa de GPU).
+        if (dungeon_preview && g_GameState != WON)
+            DrawMinimapAndEye(window, delta_t);
+
         if (dungeon_preview)
         {
             if (g_ShowInfoText)
             {
                 float pad = TextRendering_LineHeight(window);
                 TextRendering_PrintString(window,
-                    "WASD: move | arrows or left mouse drag: turn | wheel: zoom",
+                    "WASD: move | arrows/left drag: turn | wheel: zoom | C: crouch | Space: hide",
                     -1.0f + pad/10, 1.0f - pad, 1.0f);
                 TextRendering_PrintString(window,
-                    "C: crouch | Space: hide | Q: look back | M: map (wheel, drag) | F: free camera | H: hide help",
+                    "E: open chest/take staff | L: lantern | Q: look back | H: hide help",
                     -1.0f + pad/10, 1.0f - 2*pad, 1.0f);
+                TextRendering_PrintString(window,
+                    "M: map camera | F: free camera",
+                    -1.0f + pad/10, 1.0f - 3*pad, 1.0f);
                 TextRendering_PrintString(window,
                     g_FreeCamera ? "Camera: free (WASD, drag/arrows: look, Space/Shift: up/down)"
                                  : g_TopDownCamera ? "Camera: map (top-down)" : "Camera: third person",
-                    -1.0f + pad/10, 1.0f - 3*pad, 1.0f);
+                    -1.0f + pad/10, 1.0f - 4*pad, 1.0f);
             }
 
             // "?" ou "!" sobre os esqueletos que estão vendo o jogador: a
@@ -1175,9 +1284,14 @@ int main(int argc, char* argv[])
 
                 // Inventário e tempo (canto inferior direito).
                 char inv[96];
-                snprintf(inv, sizeof(inv), "Key: %d/1   Treasure: %d/%d   Time: %02d:%02d",
-                         g_HasKey ? 1 : 0, g_TreasureCount, g_TreasureTotal,
-                         (int)g_GameTime / 60, (int)g_GameTime % 60);
+                if (g_ChestOpened)
+                    snprintf(inv, sizeof(inv), "Lantern: %d   Key: %d/1   Treasure: %d/%d   Time: %02d:%02d",
+                             g_LanternCharges, g_HasKey ? 1 : 0, g_TreasureCount, g_TreasureTotal,
+                             (int)g_GameTime / 60, (int)g_GameTime % 60);
+                else
+                    snprintf(inv, sizeof(inv), "Key: %d/1   Treasure: %d/%d   Time: %02d:%02d",
+                             g_HasKey ? 1 : 0, g_TreasureCount, g_TreasureTotal,
+                             (int)g_GameTime / 60, (int)g_GameTime % 60);
                 TextRendering_SetColor(1.0f, 0.85f, 0.4f);
                 const float inv_w = strlen(inv) * TextRendering_CharWidth(window) * 1.2f;
                 TextRendering_PrintString(window, inv, 1.0f - inv_w - lh/10, -1.0f + lh/2, 1.2f);
@@ -1186,7 +1300,10 @@ int main(int argc, char* argv[])
                 if (g_GameState != PLAYING)      msg = "";
                 else if (g_CaptureTimer > 0.0f)  msg = g_KeyLost ? "CAUGHT! The key went back to its place."
                                                                  : "CAUGHT! Back to the start...";
+                else if (g_MessageTimer > 0.0f)  msg = "You found a magic lantern! Press L to use it (3 uses)";
                 else if (g_PlayerHidden)         msg = "HIDDEN  (move to leave)";
+                else if (g_HasChest && !g_ChestOpened && PointAABBDistanceXZ(g_PlayerPos, g_ChestBox) < HIDE_DISTANCE)
+                                                 msg = "E: open the chest";
                 else if (!g_StaffTaken && CirclesIntersectXZ(g_PlayerPos, 0.0f, g_StaffPos, STAFF_REACH))
                                                  msg = "E: take the magic staff";
                 else if (!g_HasKey && NearestGateDistance() < GATE_OPEN_DISTANCE)
@@ -2106,6 +2223,8 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     // Se o usuário apertar a tecla espaço, resetamos os ângulos de Euler para zero.
     if (key == GLFW_KEY_E && action == GLFW_PRESS)
         g_InteractPressed = true;
+    if (key == GLFW_KEY_L && action == GLFW_PRESS)
+        g_LanternPressed = true;
     if ((key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) && action == GLFW_PRESS)
         g_ConfirmPressed = true;
 
@@ -2636,6 +2755,8 @@ void BuildDungeon()
             break;
         case 'B':
             add("chest_Cube.11164", at_center * Matrix_Rotate_Y(0.3f), true);
+            g_ChestBox = g_Colliders.back();
+            g_HasChest = true;
             break;
         case '$':
             if (treasure_room)
@@ -2843,6 +2964,13 @@ void UpdateSkeletons(float delta_t, float time)
 {
     for (Skeleton& sk : g_Skeletons)
     {
+        // Caído: só conta o tempo até ser ressuscitado pelo espectro.
+        if (sk.stun_timer > 0.0f)
+        {
+            sk.stun_timer = std::max(0.0f, sk.stun_timer - delta_t);
+            continue;
+        }
+
         // Se está vendo o jogador, o esqueleto para e se vira para ele.
         if (sk.sees_player)
         {
@@ -2935,7 +3063,7 @@ void UpdateVision(float delta_t)
     for (Skeleton& sk : g_Skeletons)
     {
         sk.sees_player = false;
-        if (g_PlayerHidden || g_CaptureTimer > 0.0f)
+        if (g_PlayerHidden || g_CaptureTimer > 0.0f || sk.stun_timer > 0.0f)
             continue;
 
         const glm::vec3 eye = sk.pos + glm::vec3(0.0f, SKELETON_EYE_HEIGHT, 0.0f);
@@ -3107,6 +3235,19 @@ void UpdateObjectives(GLFWwindow* window, float delta_t)
             if (g_HasKey && gate.opening == 0.0f && CirclesIntersectXZ(g_PlayerPos, 0.0f, gate.pos, GATE_OPEN_DISTANCE))
                 gate.opening = 0.0001f;
 
+        // E perto do baú fechado: abrir e pegar a lanterna.
+        if (g_HasChest && !g_ChestOpened && g_InteractPressed &&
+            PointAABBDistanceXZ(g_PlayerPos, g_ChestBox) < HIDE_DISTANCE)
+        {
+            g_ChestOpened    = true;
+            g_LanternCharges = LANTERN_CHARGES;
+            g_MessageTimer   = 4.0f;
+        }
+
+        // L: usar a lanterna.
+        if (g_LanternPressed && g_LanternCharges > 0 && !g_FreeCamera && g_CaptureTimer <= 0.0f)
+            UseLantern();
+
         // E perto do cajado: pegar.
         if (!g_StaffTaken && CirclesIntersectXZ(g_PlayerPos, 0.0f, g_StaffPos, STAFF_REACH) && g_InteractPressed)
         {
@@ -3128,6 +3269,9 @@ void UpdateObjectives(GLFWwindow* window, float delta_t)
     }
     g_InteractPressed = false;
     g_ConfirmPressed  = false;
+    g_LanternPressed  = false;
+    g_FlashTimer   = std::max(0.0f, g_FlashTimer - delta_t);
+    g_MessageTimer = std::max(0.0f, g_MessageTimer - delta_t);
 
     // Animação do portão subindo (1.5 s). Quando já subiu o bastante, a
     // caixa de colisão é levada para longe (o jogador passa).
@@ -3172,6 +3316,11 @@ void ResetGame()
     g_Alert = 0.0f;
     g_CaptureTimer = 0.0f;
     g_FollowCameraInitialized = false;
+    g_ChestOpened = false;
+    g_LanternCharges = 0;
+    g_FlashTimer = g_MessageTimer = 0.0f;
+    for (Skeleton& sk : g_Skeletons) sk.stun_timer = 0.0f;
+    g_Particles.clear();
 }
 
 // Teste de colisão do jogador: monta a AABB do jogador (centrada em 'p', com os
@@ -3215,6 +3364,263 @@ void UpdateFreeCamera(GLFWwindow* window, float delta_t)
         g_FreeCamPos += glm::normalize(move) * FREE_CAM_SPEED * delta_t;
 }
 
+// Lanterna: clarão que derruba por STUN_TIME segundos os esqueletos a até
+// LANTERN_RADIUS do jogador, desde que nenhuma parede esteja entre eles
+// (raio x AABB, como na visão).
+void UseLantern()
+{
+    --g_LanternCharges;
+    g_FlashTimer = FLASH_DURATION;
+    const glm::vec3 from = g_PlayerPos + glm::vec3(0.0f, 1.2f, 0.0f);
+    for (Skeleton& sk : g_Skeletons)
+    {
+        if (sk.stun_timer > 0.0f) continue;
+        const glm::vec3 to = sk.pos + glm::vec3(0.0f, 1.2f, 0.0f) - from;
+        const float dist = glm::length(to);
+        if (dist > LANTERN_RADIUS) continue;
+        float t_hit;
+        if (dist > 1e-3f && RayHitsColliders(from, to / dist, dist, t_hit)) continue;
+        sk.stun_timer  = STUN_TIME;
+        sk.sees_player = false;
+    }
+    g_Alert = 0.0f;
+}
+
+// Número pseudo-aleatório entre 0 e 1.
+static float Random01() { return (float)rand() / (float)RAND_MAX; }
+
+// Partículas: nascem nos pés do jogador enquanto ele anda (menos se estiver
+// agachado) e são atualizadas por delta_t: posição += velocidade * dt,
+// velocidade.y -= gravidade * dt, vida -= dt.
+void UpdateParticles(float delta_t)
+{
+    const float rate = g_PlayerCrouching ? 8.0f : 22.0f; // partículas por segundo
+    if (g_PlayerMoving)
+    {
+        g_ParticleSpawnAccumulator += rate * delta_t;
+        while (g_ParticleSpawnAccumulator >= 1.0f && g_Particles.size() < 150)
+        {
+            g_ParticleSpawnAccumulator -= 1.0f;
+            Particle p;
+            p.pos      = g_PlayerPos + glm::vec3(Random01() - 0.5f, 0.1f, Random01() - 0.5f) * 0.7f;
+            p.vel      = glm::vec3((Random01() - 0.5f) * 0.6f, 0.5f + Random01() * 0.5f, (Random01() - 0.5f) * 0.6f);
+            p.max_life = p.life = 0.6f + Random01() * 0.5f;
+            p.size     = 0.04f + Random01() * 0.05f;
+            g_Particles.push_back(p);
+        }
+    }
+    for (Particle& p : g_Particles)
+    {
+        p.pos   += p.vel * delta_t;
+        p.vel.y -= 1.2f * delta_t;
+        p.life  -= delta_t;
+    }
+    g_Particles.erase(std::remove_if(g_Particles.begin(), g_Particles.end(),
+                      [](const Particle& p) { return p.life <= 0.0f; }), g_Particles.end());
+}
+
+void CreateFlatMesh()
+{
+    glGenVertexArrays(1, &g_FlatVAO);
+    glBindVertexArray(g_FlatVAO);
+    glGenBuffers(1, &g_FlatVBO);
+    glBindBuffer(GL_ARRAY_BUFFER, g_FlatVBO);
+    glBufferData(GL_ARRAY_BUFFER, FLAT_MAX_VERTICES * 4 * sizeof(float), NULL, GL_DYNAMIC_DRAW);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, 0);
+    glEnableVertexAttribArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindVertexArray(0);
+}
+
+// Desenha vértices (x, y, z, w) com uma cor sólida (com alpha), usando o
+// mesmo caminho do shader do cone de visão (sem iluminação).
+void DrawFlat(const std::vector<float>& vertices, GLenum mode, glm::vec4 color)
+{
+    const int count = std::min((int)vertices.size() / 4, FLAT_MAX_VERTICES);
+    if (count == 0) return;
+    glBindBuffer(GL_ARRAY_BUFFER, g_FlatVBO);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, count * 4 * sizeof(float), vertices.data());
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glUniform4f(g_cone_color_uniform, color.r, color.g, color.b, color.a);
+    const glm::mat4 identity = Matrix_Identity();
+    glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(identity));
+    glUniform1i(g_object_id_uniform, 7); // VISION_CONE: cor sólida
+    glBindVertexArray(g_FlatVAO);
+    glDrawArrays(mode, 0, count);
+    glBindVertexArray(0);
+}
+
+// Acrescenta um retângulo no plano do chão (y = 0) como dois triângulos.
+static void AddQuadXZ(std::vector<float>& v, float x0, float z0, float x1, float z1)
+{
+    const float q[] = { x0,0,z0,1, x1,0,z0,1, x1,0,z1,1,  x0,0,z0,1, x1,0,z1,1, x0,0,z1,1 };
+    v.insert(v.end(), q, q + 24);
+}
+
+// Minimapa: a masmorra é desenhada de novo, de forma simplificada (quadrados
+// coloridos no chão), numa região pequena da tela (glViewport) no canto
+// superior direito. A câmera é uma câmera de mapa centrada no jogador
+// (Matrix_Camera_View olhando para baixo) com projeção ortográfica
+// (Matrix_Orthographic), como as matrizes vistas em aula.
+//
+// Olho: ao lado do minimapa, um olho desenhado com triângulos em coordenadas
+// normalizadas. Ele abre quando algum esqueleto está vendo o jogador (fica
+// vermelho), fica entreaberto quando ninguém vê e fecha quando o jogador está
+// escondido. A abertura muda suavemente (por delta_t).
+void DrawMinimapAndEye(GLFWwindow* window, float delta_t)
+{
+    int fb_w, fb_h;
+    glfwGetFramebufferSize(window, &fb_w, &fb_h);
+    const int size = (int)(std::min(fb_w, fb_h) * 0.30f);
+    const int x0 = fb_w - size - 12;
+    const int y0 = fb_h - size - 44;
+
+    // Desenho 2D por cima da cena: sem teste de profundidade e sem descartar
+    // faces de trás (back-face culling), já que a ordem dos vértices aqui não
+    // indica frente/verso.
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    // ---- Minimapa
+    glViewport(x0, y0, size, size);
+    const glm::vec4 c(g_PlayerPos.x, 50.0f, g_PlayerPos.z, 1.0f);
+    const glm::mat4 view = Matrix_Camera_View(c, glm::vec4(0.0f, -1.0f, 0.0f, 0.0f), glm::vec4(0.0f, 0.0f, -1.0f, 0.0f));
+    const float R = MINIMAP_RANGE;
+    const glm::mat4 projection = Matrix_Orthographic(-R, R, -R, R, -1.0f, -100.0f);
+    glUniformMatrix4fv(g_view_uniform, 1, GL_FALSE, glm::value_ptr(view));
+    glUniformMatrix4fv(g_projection_uniform, 1, GL_FALSE, glm::value_ptr(projection));
+    glUniform1f(g_fog_density_uniform, 0.0f);
+
+    std::vector<float> bg, walls, floor, room;
+    AddQuadXZ(bg, g_PlayerPos.x - R, g_PlayerPos.z - R, g_PlayerPos.x + R, g_PlayerPos.z + R);
+    const float h = CELL_SIZE / 2.0f;
+    for (int r = 0; r < MAP_ROWS; ++r)
+    for (int col = 0; col < MapCols(); ++col)
+    {
+        const glm::vec3 p = CellCenter(r, col);
+        if (fabsf(p.x - g_PlayerPos.x) > R + CELL_SIZE || fabsf(p.z - g_PlayerPos.z) > R + CELL_SIZE) continue;
+        const char cell = MapAt(r, col);
+        if (cell == '#')
+        {
+            // Só as paredes que encostam em chão (as demais são "pedra").
+            if (MapAt(r-1,col) != '#' || MapAt(r+1,col) != '#' || MapAt(r,col-1) != '#' || MapAt(r,col+1) != '#')
+                AddQuadXZ(walls, p.x - h, p.z - h, p.x + h, p.z + h);
+        }
+        else if (IsTreasureRoom(r, col))
+            AddQuadXZ(room, p.x - h, p.z - h, p.x + h, p.z + h);
+        else
+            AddQuadXZ(floor, p.x - h, p.z - h, p.x + h, p.z + h);
+    }
+    DrawFlat(bg,    GL_TRIANGLES, glm::vec4(0.0f, 0.0f, 0.0f, 0.70f));
+    DrawFlat(floor, GL_TRIANGLES, glm::vec4(0.45f, 0.40f, 0.33f, 0.90f));
+    DrawFlat(room,  GL_TRIANGLES, glm::vec4(0.12f, 0.38f, 0.18f, 0.90f));
+    DrawFlat(walls, GL_TRIANGLES, glm::vec4(0.62f, 0.62f, 0.68f, 0.95f));
+
+    // Portões (laranja fechado, verde aberto), chave, tesouros, baú e cajado.
+    for (const Gate& gate : g_Gates)
+    {
+        std::vector<float> q;
+        AddQuadXZ(q, gate.pos.x - 1.6f, gate.pos.z - 1.6f, gate.pos.x + 1.6f, gate.pos.z + 1.6f);
+        DrawFlat(q, GL_TRIANGLES, gate.opening > 0.0f ? glm::vec4(0.3f, 0.9f, 0.4f, 0.9f) : glm::vec4(1.0f, 0.55f, 0.1f, 0.95f));
+    }
+    for (const Pickup& p : g_Pickups)
+    {
+        if (p.taken) continue;
+        std::vector<float> q;
+        const float s = p.is_key ? 1.3f : 0.8f;
+        AddQuadXZ(q, p.pos.x - s, p.pos.z - s, p.pos.x + s, p.pos.z + s);
+        DrawFlat(q, GL_TRIANGLES, p.is_key ? glm::vec4(1.0f, 0.9f, 0.1f, 1.0f) : glm::vec4(0.85f, 0.65f, 0.15f, 0.9f));
+    }
+    if (g_HasChest && !g_ChestOpened)
+    {
+        std::vector<float> q;
+        AddQuadXZ(q, g_ChestBox.min.x, g_ChestBox.min.z, g_ChestBox.max.x, g_ChestBox.max.z);
+        DrawFlat(q, GL_TRIANGLES, glm::vec4(0.75f, 0.45f, 0.2f, 1.0f));
+    }
+    if (!g_StaffTaken)
+    {
+        std::vector<float> q;
+        AddQuadXZ(q, g_StaffPos.x - 1.0f, g_StaffPos.z - 1.0f, g_StaffPos.x + 1.0f, g_StaffPos.z + 1.0f);
+        DrawFlat(q, GL_TRIANGLES, glm::vec4(0.4f, 1.0f, 0.5f, 1.0f));
+    }
+
+    // Esqueletos: o cone de visão (o mesmo do jogo) e um ponto vermelho
+    // (cinza quando estão caídos). Espectro: ponto azul claro.
+    for (const Skeleton& sk : g_Skeletons)
+    {
+        if (sk.stun_timer <= 0.0f)
+            DrawVisionCone(sk, g_model_uniform, g_object_id_uniform);
+        std::vector<float> q;
+        AddQuadXZ(q, sk.pos.x - 0.9f, sk.pos.z - 0.9f, sk.pos.x + 0.9f, sk.pos.z + 0.9f);
+        DrawFlat(q, GL_TRIANGLES, sk.stun_timer > 0.0f ? glm::vec4(0.6f, 0.6f, 0.6f, 1.0f) : glm::vec4(1.0f, 0.2f, 0.15f, 1.0f));
+    }
+    {
+        std::vector<float> q;
+        AddQuadXZ(q, g_Spectre.pos.x - 0.8f, g_Spectre.pos.z - 0.8f, g_Spectre.pos.x + 0.8f, g_Spectre.pos.z + 0.8f);
+        DrawFlat(q, GL_TRIANGLES, glm::vec4(0.6f, 0.85f, 1.0f, 0.9f));
+    }
+
+    // Jogador: triângulo branco apontando para onde ele olha.
+    {
+        const glm::vec3 f(sinf(g_PlayerYaw), 0.0f, cosf(g_PlayerYaw));
+        const glm::vec3 rgt(-f.z, 0.0f, f.x);
+        const glm::vec3 tip = g_PlayerPos + f * 1.8f, l = g_PlayerPos - f * 1.0f + rgt * 1.1f, rr = g_PlayerPos - f * 1.0f - rgt * 1.1f;
+        DrawFlat({ tip.x, 0.0f, tip.z, 1.0f, l.x, 0.0f, l.z, 1.0f, rr.x, 0.0f, rr.z, 1.0f },
+                 GL_TRIANGLES, glm::vec4(1.0f, 1.0f, 1.0f, 1.0f));
+    }
+
+    // ---- Olho (à esquerda do minimapa), em coordenadas normalizadas:
+    // matrizes View e Projection identidade.
+    bool seen = false;
+    for (const Skeleton& sk : g_Skeletons) seen = seen || sk.sees_player;
+    const float target = g_PlayerHidden ? 0.06f : (seen ? 1.0f : (g_Alert > 0.0f ? 0.7f : 0.4f));
+    g_EyeOpenness += (target - g_EyeOpenness) * (1.0f - expf(-10.0f * delta_t));
+
+    const int eye_w = size / 2, eye_h = size / 4;
+    glViewport(x0 - eye_w - 10, y0 + size - eye_h, eye_w, eye_h);
+    const glm::mat4 identity = Matrix_Identity();
+    glUniformMatrix4fv(g_view_uniform, 1, GL_FALSE, glm::value_ptr(identity));
+    glUniformMatrix4fv(g_projection_uniform, 1, GL_FALSE, glm::value_ptr(identity));
+
+    // Contorno amendoado: pálpebras de cima e de baixo como parábolas
+    // y = +-abertura*(1 - x^2), preenchidas com um leque de triângulos.
+    const int N = 24;
+    std::vector<float> eye;
+    eye.insert(eye.end(), { 0.0f, 0.0f, 0.0f, 1.0f });
+    for (int i = 0; i <= N; ++i)
+    {
+        const float x = -0.95f + 1.9f * i / N;
+        eye.insert(eye.end(), { x, 0.9f * g_EyeOpenness * (1.0f - x*x), 0.0f, 1.0f });
+    }
+    for (int i = N; i >= 0; --i)
+    {
+        const float x = -0.95f + 1.9f * i / N;
+        eye.insert(eye.end(), { x, -0.9f * g_EyeOpenness * (1.0f - x*x), 0.0f, 1.0f });
+    }
+    DrawFlat(eye, GL_TRIANGLE_FAN, seen ? glm::vec4(1.0f, 0.35f, 0.3f, 0.95f) : glm::vec4(0.92f, 0.92f, 0.9f, 0.9f));
+
+    // Íris (círculo achatado pela proporção da região), escondida pelas
+    // pálpebras quando o olho está fechado.
+    if (g_EyeOpenness > 0.15f)
+    {
+        const float rad = 0.32f * std::min(1.0f, g_EyeOpenness * 1.5f);
+        std::vector<float> iris = { 0.0f, 0.0f, 0.0f, 1.0f };
+        for (int i = 0; i <= 20; ++i)
+        {
+            const float a = 6.283185f * i / 20;
+            iris.insert(iris.end(), { rad * 0.5f * cosf(a), rad * sinf(a), 0.0f, 1.0f });
+        }
+        DrawFlat(iris, GL_TRIANGLE_FAN, glm::vec4(0.1f, 0.1f, 0.12f, 1.0f));
+    }
+
+    glViewport(0, 0, fb_w, fb_h);
+    glDisable(GL_BLEND);
+    glEnable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
+}
+
 // Testa um raio contra todas as caixas de colisão da masmorra. Devolve true se
 // ele atinge alguma antes da distância max_t; t_hit recebe a mais próxima.
 bool RayHitsColliders(glm::vec3 origin, glm::vec3 dir, float max_t, float& t_hit)
@@ -3239,6 +3645,8 @@ bool RayHitsColliders(glm::vec3 origin, glm::vec3 dir, float max_t, float& t_hit
 // proporcional a delta_t.
 void UpdatePlayer(GLFWwindow* window, float delta_t)
 {
+    g_PlayerMoving = false;
+
     // Durante a captura o jogador não se move; ao terminar, volta ao início.
     if (g_CaptureTimer > 0.0f)
     {
@@ -3284,6 +3692,7 @@ void UpdatePlayer(GLFWwindow* window, float delta_t)
     if (glm::length(direction) < 1e-5f)
         return;
 
+    g_PlayerMoving = true;
     direction = glm::normalize(direction);
 
     const float speed = g_PlayerCrouching ? PLAYER_SPEED_CROUCH : PLAYER_SPEED;
