@@ -228,6 +228,28 @@ float g_CameraYawOffset       = 0.0f;
 float g_CameraYawOffsetManual = 0.0f;
 bool  g_LookBack              = false;
 
+// Câmera livre (tecla F): diferente das outras duas, ela não olha para um
+// ponto fixo. Guarda uma posição e uma direção de visão (ângulos yaw e
+// pitch); WASD movem a câmera ao longo dessa direção, Espaço/Shift sobem e
+// descem, e o mouse (botão esquerdo) ou as setas giram a direção. Todo
+// movimento é proporcional a delta_t. Enquanto ela está ativa, o ladrão fica
+// parado e não é notado pelos esqueletos.
+bool      g_FreeCamera = false;
+glm::vec3 g_FreeCamPos = glm::vec3(0.0f);
+float     g_FreeCamYaw = 0.0f, g_FreeCamPitch = 0.0f;
+glm::vec3 g_LastCameraPos = glm::vec3(0.0f), g_LastCameraDir = glm::vec3(0.0f, 0.0f, 1.0f);
+const float FREE_CAM_SPEED      = 8.0f; // unidades por segundo
+const float FREE_CAM_TURN_SPEED = 1.8f; // rad/s (setas)
+
+// Direção de visão da câmera livre a partir dos ângulos (coordenadas esféricas).
+glm::vec3 FreeCameraDirection()
+{
+    return glm::vec3(cosf(g_FreeCamPitch) * sinf(g_FreeCamYaw),
+                     sinf(g_FreeCamPitch),
+                     cosf(g_FreeCamPitch) * cosf(g_FreeCamYaw));
+}
+void UpdateFreeCamera(GLFWwindow* window, float delta_t);
+
 // Zoom da câmera de mapa (altura acima do jogador), controlado pela roda, e
 // deslocamento do mapa ao arrastar com o botão esquerdo (volta a zero ao
 // abrir o mapa de novo).
@@ -691,9 +713,17 @@ int main(int argc, char* argv[])
         {
             if (g_GameState == PLAYING)
             {
-                UpdatePlayer(window, delta_t);
+                if (g_FreeCamera)
+                {
+                    // Câmera livre: o ladrão fica parado e "invisível".
+                    UpdateFreeCamera(window, delta_t);
+                    for (Skeleton& sk : g_Skeletons) sk.sees_player = false;
+                }
+                else
+                    UpdatePlayer(window, delta_t);
                 UpdateSkeletons(delta_t, current_time);
-                UpdateVision(delta_t);
+                if (!g_FreeCamera)
+                    UpdateVision(delta_t);
             }
             UpdateObjectives(window, delta_t);
         }
@@ -748,7 +778,13 @@ int main(int argc, char* argv[])
 
         if (dungeon_preview)
         {
-            if (g_TopDownCamera)
+            if (g_FreeCamera)
+            {
+                // Câmera livre: posição e direção vêm direto do estado dela
+                // (o vetor view é definido logo abaixo, sem ponto "look-at").
+                camera_position_c = glm::vec4(g_FreeCamPos, 1.0f);
+            }
+            else if (g_TopDownCamera)
             {
                 // Câmera de mapa: vista de cima, centrada na sala. Como a
                 // direção de visão é paralela ao eixo Y, o vetor "up" não pode
@@ -821,7 +857,16 @@ int main(int argc, char* argv[])
                 camera_lookat_l   = glm::vec4(look, 1.0f);
             }
         }
-        glm::vec4 camera_view_vector = camera_lookat_l - camera_position_c; // Vetor "view", sentido para onde a câmera está virada
+        // Vetor "view", sentido para onde a câmera está virada. Nas câmeras
+        // look-at ele é (ponto observado - centro da câmera); na câmera livre,
+        // é a própria direção guardada por ela.
+        glm::vec4 camera_view_vector = camera_lookat_l - camera_position_c;
+        if (dungeon_preview && g_FreeCamera)
+            camera_view_vector = glm::vec4(FreeCameraDirection(), 0.0f);
+
+        // Guardamos a câmera atual: ao ligar a câmera livre, ela começa daqui.
+        g_LastCameraPos = glm::vec3(camera_position_c);
+        g_LastCameraDir = glm::normalize(glm::vec3(camera_view_vector));
 
         // Computamos a matriz "View" utilizando os parâmetros da câmera para
         // definir o sistema de coordenadas da câmera.  Veja slides 2-14, 184-190 e 236-242 do documento Aula_08_Sistemas_de_Coordenadas.pdf.
@@ -1059,10 +1104,11 @@ int main(int argc, char* argv[])
                     "WASD: move | arrows or left mouse drag: turn | wheel: zoom",
                     -1.0f + pad/10, 1.0f - pad, 1.0f);
                 TextRendering_PrintString(window,
-                    "C: crouch | Space: hide | Q: look back | M: map (wheel: zoom, drag: pan) | H: hide help",
+                    "C: crouch | Space: hide | Q: look back | M: map (wheel, drag) | F: free camera | H: hide help",
                     -1.0f + pad/10, 1.0f - 2*pad, 1.0f);
                 TextRendering_PrintString(window,
-                    g_TopDownCamera ? "Camera: map (top-down)" : "Camera: third person",
+                    g_FreeCamera ? "Camera: free (WASD, drag/arrows: look, Space/Shift: up/down)"
+                                 : g_TopDownCamera ? "Camera: map (top-down)" : "Camera: third person",
                     -1.0f + pad/10, 1.0f - 3*pad, 1.0f);
             }
 
@@ -1853,7 +1899,16 @@ void CursorPosCallback(GLFWwindow* window, double xpos, double ypos)
     // parâmetros que definem a posição da câmera dentro da cena virtual.
     // Assim, temos que o usuário consegue controlar a câmera.
 
-    if (g_LeftMouseButtonPressed && g_DungeonMode && g_TopDownCamera)
+    if (g_LeftMouseButtonPressed && g_DungeonMode && g_FreeCamera)
+    {
+        // Câmera livre: arrastar gira a direção de visão (yaw e pitch).
+        g_FreeCamYaw   -= MOUSE_TURN_SENSITIVITY * (float)(xpos - g_LastCursorPosX);
+        g_FreeCamPitch -= MOUSE_TURN_SENSITIVITY * (float)(ypos - g_LastCursorPosY);
+        g_FreeCamPitch  = std::max(-1.5f, std::min(1.5f, g_FreeCamPitch));
+        g_LastCursorPosX = xpos;
+        g_LastCursorPosY = ypos;
+    }
+    else if (g_LeftMouseButtonPressed && g_DungeonMode && g_TopDownCamera)
     {
         // Arrastar o mapa: o mundo acompanha o mouse. Um pixel na tela
         // corresponde a 2*h*tan(fov/2)/altura_da_janela unidades no chão
@@ -2024,7 +2079,7 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
 
     if (key == GLFW_KEY_SPACE && action == GLFW_PRESS && g_DungeonMode)
     {
-        ToggleHide();
+        if (!g_FreeCamera) ToggleHide(); // na câmera livre, Espaço sobe
     }
     else if (key == GLFW_KEY_SPACE && action == GLFW_PRESS)
     {
@@ -2055,6 +2110,22 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     {
         g_TopDownCamera = !g_TopDownCamera;
         g_MapPan = glm::vec2(0.0f); // o mapa abre centrado no jogador
+        g_FreeCamera = false;
+    }
+
+    // Tecla F: liga/desliga a câmera livre, começando de onde a câmera atual está.
+    if (key == GLFW_KEY_F && action == GLFW_PRESS && g_DungeonMode)
+    {
+        g_FreeCamera = !g_FreeCamera;
+        g_TopDownCamera = false;
+        if (g_FreeCamera)
+        {
+            g_FreeCamPos   = g_LastCameraPos;
+            g_FreeCamYaw   = atan2f(g_LastCameraDir.x, g_LastCameraDir.z);
+            g_FreeCamPitch = asinf(std::max(-1.0f, std::min(1.0f, g_LastCameraDir.y)));
+        }
+        else
+            g_FollowCameraInitialized = false;
     }
 
     // Se o usuário apertar a tecla H, fazemos um "toggle" do texto informativo mostrado na tela.
@@ -3041,6 +3112,32 @@ bool PlayerCollides(glm::vec3 p)
             return true;
 
     return false;
+}
+
+// Move a câmera livre (proporcional a delta_t). "Frente" é a direção de
+// visão; "direita" é o produto vetorial frente x up, normalizado.
+void UpdateFreeCamera(GLFWwindow* window, float delta_t)
+{
+    if (glfwGetKey(window, GLFW_KEY_LEFT)  == GLFW_PRESS) g_FreeCamYaw   += FREE_CAM_TURN_SPEED * delta_t;
+    if (glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) g_FreeCamYaw   -= FREE_CAM_TURN_SPEED * delta_t;
+    if (glfwGetKey(window, GLFW_KEY_UP)    == GLFW_PRESS) g_FreeCamPitch += FREE_CAM_TURN_SPEED * delta_t;
+    if (glfwGetKey(window, GLFW_KEY_DOWN)  == GLFW_PRESS) g_FreeCamPitch -= FREE_CAM_TURN_SPEED * delta_t;
+    g_FreeCamPitch = std::max(-1.5f, std::min(1.5f, g_FreeCamPitch));
+
+    const glm::vec3 forward = FreeCameraDirection();
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    const glm::vec3 right = glm::normalize(glm::cross(forward, up));
+
+    glm::vec3 move(0.0f);
+    if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) move += forward;
+    if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) move -= forward;
+    if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) move += right;
+    if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) move -= right;
+    if (glfwGetKey(window, GLFW_KEY_SPACE)      == GLFW_PRESS) move += up;
+    if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS) move -= up;
+
+    if (glm::length(move) > 1e-5f)
+        g_FreeCamPos += glm::normalize(move) * FREE_CAM_SPEED * delta_t;
 }
 
 // Testa um raio contra todas as caixas de colisão da masmorra. Devolve true se
