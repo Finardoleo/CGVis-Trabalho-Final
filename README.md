@@ -69,6 +69,19 @@ make
 make run
 ```
 
+**macOS:** instalar as ferramentas de linha de comando da Apple (que incluem
+o compilador e o `make`), o [Homebrew](https://brew.sh) e a biblioteca GLFW;
+depois, compilar e executar com o `Makefile.macOS`:
+
+```bash
+xcode-select --install
+brew install glfw
+git clone https://github.com/Finardoleo/CGVis-Trabalho-Final.git
+cd CGVis-Trabalho-Final
+make -f Makefile.macOS
+make -f Makefile.macOS run
+```
+
 **VS Code (Linux ou Windows):** abrir a pasta do projeto, instalar as extensões
 sugeridas (C/C++ e CMake Tools), escolher o compilador quando solicitado e
 clicar no botão ▶ da barra inferior. No Windows, é preciso ter o MinGW-w64
@@ -76,8 +89,8 @@ clicar no botão ▶ da barra inferior. No Windows, é preciso ter o MinGW-w64
 
 O executável é gerado em `bin/` e deve ser executado a partir dessa pasta,
 porque os modelos, as texturas e os shaders são lidos por caminhos relativos
-(`../../data/...` e `../../src/...`). Os comandos `make run` e o botão ▶ do VS
-Code já fazem isso.
+(`../../data/...` e `../../src/...`). Os comandos `make run`,
+`make -f Makefile.macOS run` e o botão ▶ do VS Code já fazem isso.
 
 ## Requisitos e onde estão no código
 
