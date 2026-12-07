@@ -483,7 +483,7 @@ void UpdateParticles(float delta_t);
 GLuint g_FlatVAO = 0, g_FlatVBO = 0;
 const int FLAT_MAX_VERTICES = 20000;
 void CreateFlatMesh();
-void DrawFlat(const std::vector<float>& vertices, GLenum mode, glm::vec4 color, GLint object_id = 7);
+void DrawFlat(const std::vector<float>& vertices, GLenum mode, glm::vec4 color, GLint object_id = 11);
 void DrawTorchFlames(float current_time);
 
 // Minimapa e indicador de visibilidade (olho) no canto da tela.

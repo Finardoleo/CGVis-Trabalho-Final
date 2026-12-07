@@ -30,6 +30,7 @@ uniform mat4 projection;
 #define SPECTRE 8
 #define PLAYER_LIGHT 9
 #define TORCH_FLAME 10
+#define FLAT_COLOR 11
 uniform int object_id;
 
 // Parâmetros da axis-aligned bounding box (AABB) do modelo
@@ -84,6 +85,11 @@ void main()
                                            vision_distance,
                                            distance_from_eyes);
         color = vec4(cone_color.rgb, cone_color.a * beam_fade);
+        return;
+    }
+    if ( object_id == FLAT_COLOR )
+    {
+        color = cone_color;
         return;
     }
     if ( object_id == TORCH_FLAME )
