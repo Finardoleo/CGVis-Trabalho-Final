@@ -542,6 +542,8 @@ bool NearHideSpot();
 const int CONE_RAYS = 24;
 GLuint g_ConeVAO = 0, g_ConeVBO = 0;
 GLint  g_cone_color_uniform;
+GLint  g_vision_origin_uniform;
+GLint  g_vision_distance_uniform;
 GLint  g_flame_intensity_uniform;
 GLint  g_tint_uniform;
 void CreateVisionConeMesh();
@@ -1552,6 +1554,8 @@ void LoadShadersFromFiles()
     g_specular_uniform    = glGetUniformLocation(g_GpuProgramID, "specular_strength");
     g_shininess_uniform   = glGetUniformLocation(g_GpuProgramID, "shininess");
     g_cone_color_uniform  = glGetUniformLocation(g_GpuProgramID, "cone_color");
+    g_vision_origin_uniform = glGetUniformLocation(g_GpuProgramID, "vision_origin");
+    g_vision_distance_uniform = glGetUniformLocation(g_GpuProgramID, "vision_distance");
     g_flame_intensity_uniform = glGetUniformLocation(g_GpuProgramID, "flame_intensity");
     g_tint_uniform        = glGetUniformLocation(g_GpuProgramID, "tint");
 
@@ -3234,9 +3238,11 @@ void DrawVisionCone(const Skeleton& sk, GLint model_uniform, GLint object_id_uni
     glBufferSubData(GL_ARRAY_BUFFER, 0, v.size() * sizeof(float), v.data());
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 
-    // Amarelo quando está só olhando; vermelho quando vê o jogador.
-    if (sk.sees_player) glUniform4f(g_cone_color_uniform, 1.0f, 0.15f, 0.05f, 0.40f);
-    else                glUniform4f(g_cone_color_uniform, 1.0f, 0.85f, 0.25f, 0.22f);
+    // Tons menos saturados e translúcidos, como luz projetada pelos olhos.
+    if (sk.sees_player) glUniform4f(g_cone_color_uniform, 0.78f, 0.48f, 0.40f, 0.18f);
+    else                glUniform4f(g_cone_color_uniform, 0.78f, 0.70f, 0.52f, 0.13f);
+    glUniform3f(g_vision_origin_uniform, sk.pos.x, sk.pos.y, sk.pos.z);
+    glUniform1f(g_vision_distance_uniform, VIEW_DISTANCE);
 
     const glm::mat4 identity = Matrix_Identity();
     glUniformMatrix4fv(model_uniform, 1, GL_FALSE, glm::value_ptr(identity));

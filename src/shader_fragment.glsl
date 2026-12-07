@@ -59,6 +59,8 @@ uniform vec3  fog_color;
 
 // Cor (com transparência) do cone de visão dos esqueletos.
 uniform vec4 cone_color;
+uniform vec3 vision_origin;
+uniform float vision_distance;
 uniform float flame_intensity;
 
 // Tingimento da cena inteira (rgb = cor, a = quanto misturar). Usado para
@@ -77,7 +79,11 @@ void main()
     // O cone de visão não tem iluminação: só uma cor semitransparente.
     if ( object_id == VISION_CONE )
     {
-        color = cone_color;
+        float distance_from_eyes = length(position_world.xz - vision_origin.xz);
+        float beam_fade = 1.0 - smoothstep(vision_distance * 0.35,
+                                           vision_distance,
+                                           distance_from_eyes);
+        color = vec4(cone_color.rgb, cone_color.a * beam_fade);
         return;
     }
     if ( object_id == TORCH_FLAME )

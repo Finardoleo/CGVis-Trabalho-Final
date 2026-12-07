@@ -133,3 +133,8 @@ efeito de oscilação leve de brilho e tamanho na chama.
 a luz em pequenas áreas ao redor delas.
 
 > Resultado: iluminação ambiente mais baixa e alcance limitado das tochas e fontes secundárias para criar áreas localizadas de luz.
+
+**24.** Deixe a cor do raio de visão dos esqueletos menos saturada e com
+aparência de luz saindo dos olhos.
+
+> Resultado: cone de visão em tons quentes mais suaves, transparência reduzida e desvanecimento gradual com a distância.
