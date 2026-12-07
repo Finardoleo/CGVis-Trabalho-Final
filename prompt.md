@@ -143,3 +143,4 @@ aparência de luz saindo dos olhos.
 afetado seu desenho.
 
 > Resultado: desenho sólido do minimapa separado do shader de desvanecimento do cone de visão.
+

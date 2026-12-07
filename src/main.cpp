@@ -1242,7 +1242,7 @@ int main(int argc, char* argv[])
                         a.x, a.y, a.z, 1.0f,  b.x, b.y, b.z, 1.0f,  c.x, c.y, c.z, 1.0f,
                         a.x, a.y, a.z, 1.0f,  c.x, c.y, c.z, 1.0f,  d.x, d.y, d.z, 1.0f,
                     };
-                    DrawFlat(quad, GL_TRIANGLES, glm::vec4(0.78f, 0.70f, 0.56f, 0.55f * k));
+                    DrawFlat(quad, GL_TRIANGLES, glm::vec4(0.88f, 0.82f, 0.68f, 0.72f * k));
                 }
             }
             glDepthMask(GL_TRUE);
@@ -3454,8 +3454,8 @@ void UpdateParticles(float delta_t)
             Particle p;
             p.pos      = g_PlayerPos + glm::vec3(Random01() - 0.5f, 0.1f, Random01() - 0.5f) * 0.7f;
             p.vel      = glm::vec3((Random01() - 0.5f) * 0.6f, 0.5f + Random01() * 0.5f, (Random01() - 0.5f) * 0.6f);
-            p.max_life = p.life = 0.6f + Random01() * 0.5f;
-            p.size     = 0.04f + Random01() * 0.05f;
+            p.max_life = p.life = 0.75f + Random01() * 0.5f;
+            p.size     = 0.07f + Random01() * 0.06f;
             g_Particles.push_back(p);
         }
     }
