@@ -447,6 +447,23 @@ const float STUN_TIME       = 8.0f;
 const float REVIVE_TIME     = 2.0f; // últimos segundos: o espectro aparece
 void UseLantern();
 
+float PlayerJumpHeight()
+{
+    if (g_GameState != PLAYING && g_EndTimer < JUMP_TIME)
+        return 0.9f * sinf(3.141592f * g_EndTimer / JUMP_TIME);
+    return 0.0f;
+}
+
+glm::vec3 PlayerLanternPosition()
+{
+    const float scale = PLAYER_MODEL_SCALE;
+    const float crouch = g_PlayerCrouching ? 0.65f : 1.0f;
+    const glm::vec3 forward(sinf(g_PlayerYaw), 0.0f, cosf(g_PlayerYaw));
+    const glm::vec3 left(cosf(g_PlayerYaw), 0.0f, -sinf(g_PlayerYaw));
+    return g_PlayerPos + forward * (0.35f * scale) + left * (0.18f * scale)
+         + glm::vec3(0.0f, 0.05f + PlayerJumpHeight() + 0.61f * scale * crouch, 0.0f);
+}
+
 // Partículas de poeira: soltas pelos pés do jogador enquanto ele anda. Cada
 // uma tem posição, velocidade e tempo de vida; sobem, caem pela gravidade e
 // vão sumindo (alpha diminui com o tempo). São desenhadas como quadrados
@@ -578,6 +595,7 @@ GLint g_bbox_min_uniform;
 GLint g_bbox_max_uniform;
 GLint g_light_positions_uniform;
 GLint g_light_colors_uniform;
+GLint g_light_ranges_uniform;
 GLint g_light_count_uniform;
 GLint g_ambient_strength_uniform;
 GLint g_fog_density_uniform;
@@ -698,6 +716,10 @@ int main(int argc, char* argv[])
         ObjModel player_model("../../data/kaykit_characters/rogue.obj");
         ComputeNormals(&player_model);
         BuildTrianglesAndAddToVirtualScene(&player_model);
+
+        ObjModel lantern_model("../../data/sphere.obj");
+        ComputeNormals(&lantern_model);
+        BuildTrianglesAndAddToVirtualScene(&lantern_model);
 
         // Esqueletos: patrulheiro (capuz) e sentinela (capacete com chifres).
         ObjModel skeleton_model("../../data/kaykit_characters/skeleton.obj");
@@ -983,6 +1005,7 @@ int main(int argc, char* argv[])
         // Luzes pontuais: na masmorra, uma por tocha; na cena antiga, uma só.
         GLfloat light_positions[8][3] = {};
         GLfloat light_colors[8][3]    = {};
+        GLfloat light_ranges[8]       = {};
         int     light_count           = 0;
 
         if (dungeon_preview)
@@ -990,15 +1013,16 @@ int main(int argc, char* argv[])
             // O shader aceita até 8 luzes; usamos as 8 tochas mais próximas
             // do jogador (as distantes quase não contribuem, por causa da
             // atenuação e da névoa).
-            // Candidatas: todas as tochas (laranja, tremulando) e o cajado
-            // (verde, pulsando). O índice -1 representa o cajado.
+            // Candidatas: tochas, cajado, esfera na cintura e lanterna ativa.
             std::vector<int> order;
             for (size_t i = 0; i < g_TorchLights.size(); ++i) order.push_back((int)i);
             order.push_back(-1);
+            order.push_back(-3);
             if (g_FlashTimer > 0.0f) order.push_back(-2);
             auto light_pos = [](int i) {
                 if (i >= 0) return g_TorchLights[i];
                 if (i == -2) return g_PlayerPos + glm::vec3(0.0f, 1.8f, 0.0f);
+                if (i == -3) return PlayerLanternPosition();
                 return g_StaffTaken ? g_PlayerPos + glm::vec3(0.0f, 3.0f, 0.0f) : g_StaffPos + glm::vec3(0.0f, 1.0f, 0.0f);
             };
             std::sort(order.begin(), order.end(), [&](int a, int b) {
@@ -1014,6 +1038,10 @@ int main(int argc, char* argv[])
                 {
                     // Clarão da lanterna: luz branca forte que se apaga.
                     color = glm::vec3(9.0f, 9.0f, 8.0f) * (g_FlashTimer / FLASH_DURATION);
+                }
+                else if (i == -3)
+                {
+                    color = glm::vec3(0.7f, 5.0f, 0.8f);
                 }
                 else if (i < 0)
                 {
@@ -1033,6 +1061,7 @@ int main(int argc, char* argv[])
                 }
                 light_positions[k][0] = lp.x; light_positions[k][1] = lp.y; light_positions[k][2] = lp.z;
                 light_colors[k][0] = color.x; light_colors[k][1] = color.y; light_colors[k][2] = color.z;
+                light_ranges[k] = i == -3 ? 2.4f : 0.0f;
                 ++light_count;
             }
         }
@@ -1040,11 +1069,13 @@ int main(int argc, char* argv[])
         {
             light_positions[0][0] = 2.0f; light_positions[0][1] = 3.0f; light_positions[0][2] = 2.0f;
             light_colors[0][0] = light_colors[0][1] = light_colors[0][2] = 1.0f;
+            light_ranges[0] = 0.0f;
             light_count = 1;
         }
 
         glUniform3fv(g_light_positions_uniform, 8, &light_positions[0][0]);
         glUniform3fv(g_light_colors_uniform, 8, &light_colors[0][0]);
+        glUniform1fv(g_light_ranges_uniform, 8, light_ranges);
         glUniform1i(g_light_count_uniform, light_count);
         glUniform1f(g_ambient_strength_uniform, dungeon_preview ? 0.07f : 0.2f);
 
@@ -1076,6 +1107,7 @@ int main(int argc, char* argv[])
         #define SKELETON 5
         #define STAFF 6
         #define SPECTRE 8
+        #define PLAYER_LIGHT 9
 
         if (dungeon_preview)
         {
@@ -1100,16 +1132,20 @@ int main(int argc, char* argv[])
             // Os pés do modelo do ladrão estão em y = 0 (coordenadas do modelo).
             const float s = PLAYER_MODEL_SCALE;
             const float crouch = g_PlayerCrouching ? 0.65f : 1.0f;
-            // Pulinho no final: altura = 0.9 * sin(pi * t / duração).
-            float jump = 0.0f;
-            if (g_GameState != PLAYING && g_EndTimer < JUMP_TIME)
-                jump = 0.9f * sinf(3.141592f * g_EndTimer / JUMP_TIME);
+            const float jump = PlayerJumpHeight();
             model = Matrix_Translate(g_PlayerPos.x, g_PlayerPos.y + 0.05f + jump, g_PlayerPos.z)
                   * Matrix_Rotate_Y(g_PlayerYaw + PLAYER_MODEL_YAW_OFFSET)
                   * Matrix_Scale(s, s*crouch, s);
             glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model));
             glUniform1i(g_object_id_uniform, ROGUE);
             DrawVirtualObject("rogue");
+
+            const glm::vec3 lantern_position = PlayerLanternPosition();
+            model = Matrix_Translate(lantern_position.x, lantern_position.y, lantern_position.z)
+                  * Matrix_Scale(0.14f, 0.14f, 0.14f);
+            glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model));
+            glUniform1i(g_object_id_uniform, PLAYER_LIGHT);
+            DrawVirtualObject("the_sphere");
 
             // Esqueletos: mesma ideia (T * R * S). Os patrulheiros "balançam"
             // um pouco para cima e para baixo ao andar.
@@ -1502,6 +1538,7 @@ void LoadShadersFromFiles()
     g_bbox_max_uniform   = glGetUniformLocation(g_GpuProgramID, "bbox_max");
     g_light_positions_uniform = glGetUniformLocation(g_GpuProgramID, "light_positions");
     g_light_colors_uniform = glGetUniformLocation(g_GpuProgramID, "light_colors");
+    g_light_ranges_uniform = glGetUniformLocation(g_GpuProgramID, "light_ranges");
     g_light_count_uniform = glGetUniformLocation(g_GpuProgramID, "light_count");
     g_ambient_strength_uniform = glGetUniformLocation(g_GpuProgramID, "ambient_strength");
     g_fog_density_uniform = glGetUniformLocation(g_GpuProgramID, "fog_density");

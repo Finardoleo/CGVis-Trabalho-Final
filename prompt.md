@@ -37,7 +37,7 @@ percorre o labirinto, e espalhe tesouros pelo caminho.
 
 **6.** Permita visualizar o rosto do personagem olhando para trás. Crie uma
 mecânica para evitar o campo de visão dos esqueletos e inclua inimigos que
-bloqueiem corredores, com base em jogos de masmorra conhecidos.
+bloqueiem corredores, com base em jogos de masmorra conhecidos. 
 
 > Resultado: tecla Q (olhar para trás), cone de visão, alerta e guardas bloqueando passagens.
 
@@ -118,3 +118,7 @@ de visibilidade, partículas e transparência), o baú com a lanterna e o README
 completo.
 
 > Resultado: minimapa, olho de visibilidade, partículas de poeira, baú com lanterna e README.
+
+**21.** Adicione uma fonte luminosa ao jogo. Essa fonte deve usar o sistema de coordenadas do jogador como referência. A fonte vai ser uma esfera brilhante que o jogador vai levar em sua cintura e serve para iluminar a área ao redor em um raio pequeno. A esfera deve ser visível e de coloração verde.
+
+> Resultado: o personagem carrega uma esfera luminosa verde em sua cintura.

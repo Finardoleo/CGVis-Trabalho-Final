@@ -28,6 +28,7 @@ uniform mat4 projection;
 #define STAFF 6
 #define VISION_CONE 7
 #define SPECTRE 8
+#define PLAYER_LIGHT 9
 uniform int object_id;
 
 // Parâmetros da axis-aligned bounding box (AABB) do modelo
@@ -43,6 +44,7 @@ uniform sampler2D TextureImage4; // textura dos esqueletos
 uniform sampler2D TextureImage5; // textura do cajado
 uniform vec3 light_positions[8];
 uniform vec3 light_colors[8];
+uniform float light_ranges[8];
 uniform int light_count;
 uniform float ambient_strength;
 
@@ -184,6 +186,10 @@ void main()
         // Espectro: a textura do esqueleto, puxada para um azul fantasma.
         Kd0 = mix(texture(TextureImage4, texcoords).rgb, vec3(0.55, 0.8, 1.0), 0.6);
     }
+    else if ( object_id == PLAYER_LIGHT )
+    {
+        Kd0 = vec3(0.12, 1.0, 0.16);
+    }
 
     vec3 surface_normal = normalize(normal.xyz);
     vec3 view_direction = normalize(camera_position.xyz - p.xyz);
@@ -196,6 +202,10 @@ void main()
         vec3 light_direction = normalize(to_light);
         float attenuation = 1.0 / (1.0 + 0.35 * distance_to_light
                                    + 0.22 * distance_to_light * distance_to_light);
+        float range_factor = light_ranges[i] > 0.0
+                           ? clamp(1.0 - distance_to_light / light_ranges[i], 0.0, 1.0)
+                           : 1.0;
+        attenuation *= range_factor * range_factor;
 
         float diffuse_strength = max(dot(surface_normal, light_direction), 0.0);
         vec3 diffuse = Kd0 * light_colors[i] * diffuse_strength;
@@ -220,6 +230,9 @@ void main()
     // O cajado é mágico: brilha com luz própria esverdeada.
     if ( object_id == STAFF )
         lighting += Kd0 * vec3(0.5, 1.2, 0.6);
+
+    if ( object_id == PLAYER_LIGHT )
+        lighting += Kd0 * vec3(0.2, 7.0, 0.2);
 
     color.rgb = lighting;
 
