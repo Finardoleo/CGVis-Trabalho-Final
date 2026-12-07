@@ -128,3 +128,8 @@ cone com cor própria e brilho emissivo no shader. Adicione junto à isso um
 efeito de oscilação leve de brilho e tamanho na chama.
 
 > Resultado: chamas cônicas laranja e amarelas nas tochas, com emissão própria e leve oscilação de brilho e tamanho.
+
+**23.** Faça as tochas serem as principais fontes de iluminação, concentrando
+a luz em pequenas áreas ao redor delas.
+
+> Resultado: iluminação ambiente mais baixa e alcance limitado das tochas e fontes secundárias para criar áreas localizadas de luz.

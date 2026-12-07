@@ -1012,9 +1012,8 @@ int main(int argc, char* argv[])
 
         if (dungeon_preview)
         {
-            // O shader aceita até 8 luzes; usamos as 8 tochas mais próximas
-            // do jogador (as distantes quase não contribuem, por causa da
-            // atenuação e da névoa).
+            // O shader aceita até 8 luzes; usamos as fontes mais próximas do
+            // jogador e limitamos o alcance para concentrar a iluminação.
             // Candidatas: tochas, cajado, esfera na cintura e lanterna ativa.
             std::vector<int> order;
             for (size_t i = 0; i < g_TorchLights.size(); ++i) order.push_back((int)i);
@@ -1062,8 +1061,11 @@ int main(int argc, char* argv[])
                     color = glm::vec3(3.2f, 1.5f, 0.55f) * flicker; // cor quente de fogo
                 }
                 light_positions[k][0] = lp.x; light_positions[k][1] = lp.y; light_positions[k][2] = lp.z;
-                light_colors[k][0] = color.x; light_colors[k][1] = color.y; light_colors[k][2] = color.z;
-                light_ranges[k] = i == -3 ? 2.4f : 0.0f;
+                const float light_intensity = i == -2 ? 1.0f : 0.82f;
+                light_colors[k][0] = color.x * light_intensity;
+                light_colors[k][1] = color.y * light_intensity;
+                light_colors[k][2] = color.z * light_intensity;
+                light_ranges[k] = i >= 0 ? 3.8f : (i == -3 ? 2.4f : (i == -1 ? 3.5f : 0.0f));
                 ++light_count;
             }
         }
@@ -1079,7 +1081,7 @@ int main(int argc, char* argv[])
         glUniform3fv(g_light_colors_uniform, 8, &light_colors[0][0]);
         glUniform1fv(g_light_ranges_uniform, 8, light_ranges);
         glUniform1i(g_light_count_uniform, light_count);
-        glUniform1f(g_ambient_strength_uniform, dungeon_preview ? 0.07f : 0.2f);
+        glUniform1f(g_ambient_strength_uniform, dungeon_preview ? 0.035f : 0.2f);
 
         // Material padrão (cada instância da masmorra pode sobrescrever).
         glUniform1f(g_specular_uniform, 0.22f);
