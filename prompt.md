@@ -122,3 +122,9 @@ completo.
 **21.** Adicione uma fonte luminosa ao jogo. Essa fonte deve usar o sistema de coordenadas do jogador como referência. A fonte vai ser uma esfera brilhante que o jogador vai levar em sua cintura e serve para iluminar a área ao redor em um raio pequeno. A esfera deve ser visível e de coloração verde.
 
 > Resultado: o personagem carrega uma esfera luminosa verde em sua cintura.
+
+**22.** Posicione, na ponta de cada tocha, uma pequena chama no formato de um
+cone com cor própria e brilho emissivo no shader. Adicione junto à isso um
+efeito de oscilação leve de brilho e tamanho na chama.
+
+> Resultado: chamas cônicas laranja e amarelas nas tochas, com emissão própria e leve oscilação de brilho e tamanho.

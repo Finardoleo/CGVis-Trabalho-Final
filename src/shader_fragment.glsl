@@ -29,6 +29,7 @@ uniform mat4 projection;
 #define VISION_CONE 7
 #define SPECTRE 8
 #define PLAYER_LIGHT 9
+#define TORCH_FLAME 10
 uniform int object_id;
 
 // Parâmetros da axis-aligned bounding box (AABB) do modelo
@@ -58,6 +59,7 @@ uniform vec3  fog_color;
 
 // Cor (com transparência) do cone de visão dos esqueletos.
 uniform vec4 cone_color;
+uniform float flame_intensity;
 
 // Tingimento da cena inteira (rgb = cor, a = quanto misturar). Usado para
 // deixar a tela avermelhada quando o jogador é capturado.
@@ -76,6 +78,12 @@ void main()
     if ( object_id == VISION_CONE )
     {
         color = cone_color;
+        return;
+    }
+    if ( object_id == TORCH_FLAME )
+    {
+        vec3 emission = cone_color.rgb * flame_intensity;
+        color = vec4(pow(max(emission, vec3(0.0)), vec3(1.0 / 2.2)), cone_color.a);
         return;
     }
 

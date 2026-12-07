@@ -483,7 +483,8 @@ void UpdateParticles(float delta_t);
 GLuint g_FlatVAO = 0, g_FlatVBO = 0;
 const int FLAT_MAX_VERTICES = 20000;
 void CreateFlatMesh();
-void DrawFlat(const std::vector<float>& vertices, GLenum mode, glm::vec4 color);
+void DrawFlat(const std::vector<float>& vertices, GLenum mode, glm::vec4 color, GLint object_id = 7);
+void DrawTorchFlames(float current_time);
 
 // Minimapa e indicador de visibilidade (olho) no canto da tela.
 const float MINIMAP_RANGE = 22.0f;  // metade da largura mostrada (unidades do mundo)
@@ -541,6 +542,7 @@ bool NearHideSpot();
 const int CONE_RAYS = 24;
 GLuint g_ConeVAO = 0, g_ConeVBO = 0;
 GLint  g_cone_color_uniform;
+GLint  g_flame_intensity_uniform;
 GLint  g_tint_uniform;
 void CreateVisionConeMesh();
 void DrawVisionCone(const Skeleton& sk, GLint model_uniform, GLint object_id_uniform);
@@ -1122,6 +1124,8 @@ int main(int argc, char* argv[])
                 glUniform1f(g_shininess_uniform, inst.shininess);
                 DrawVirtualObject(inst.mesh.c_str());
             }
+            DrawTorchFlames(current_time);
+
             // Personagens, cajado etc.: material padrão (fosco).
             glUniform1f(g_specular_uniform, 0.22f);
             glUniform1f(g_shininess_uniform, 32.0f);
@@ -1546,6 +1550,7 @@ void LoadShadersFromFiles()
     g_specular_uniform    = glGetUniformLocation(g_GpuProgramID, "specular_strength");
     g_shininess_uniform   = glGetUniformLocation(g_GpuProgramID, "shininess");
     g_cone_color_uniform  = glGetUniformLocation(g_GpuProgramID, "cone_color");
+    g_flame_intensity_uniform = glGetUniformLocation(g_GpuProgramID, "flame_intensity");
     g_tint_uniform        = glGetUniformLocation(g_GpuProgramID, "tint");
 
     // Variáveis em "shader_fragment.glsl" para acesso das imagens de textura
@@ -2748,7 +2753,7 @@ void BuildDungeon()
                 const glm::vec3 to_wall((float)nb.dc, 0.0f, (float)nb.dr);
                 const glm::vec3 p = center + to_wall * (half + 0.2f);
                 add("torch_mounted_Cylinder.334", Matrix_Translate(p.x, 1.8f, p.z) * Matrix_Rotate_Y(nb.yaw_into_cell), false);
-                g_TorchLights.push_back(glm::vec3(p.x, 2.3f, p.z) - to_wall * 0.55f);
+                g_TorchLights.push_back(glm::vec3(p.x, 2.3f, p.z) - to_wall * 0.3f);
                 break;
             }
         }
@@ -3471,7 +3476,7 @@ void CreateFlatMesh()
 
 // Desenha vértices (x, y, z, w) com uma cor sólida (com alpha), usando o
 // mesmo caminho do shader do cone de visão (sem iluminação).
-void DrawFlat(const std::vector<float>& vertices, GLenum mode, glm::vec4 color)
+void DrawFlat(const std::vector<float>& vertices, GLenum mode, glm::vec4 color, GLint object_id)
 {
     const int count = std::min((int)vertices.size() / 4, FLAT_MAX_VERTICES);
     if (count == 0) return;
@@ -3481,10 +3486,53 @@ void DrawFlat(const std::vector<float>& vertices, GLenum mode, glm::vec4 color)
     glUniform4f(g_cone_color_uniform, color.r, color.g, color.b, color.a);
     const glm::mat4 identity = Matrix_Identity();
     glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(identity));
-    glUniform1i(g_object_id_uniform, 7); // VISION_CONE: cor sólida
+    glUniform1i(g_object_id_uniform, object_id);
     glBindVertexArray(g_FlatVAO);
     glDrawArrays(mode, 0, count);
     glBindVertexArray(0);
+}
+
+static void AppendConeVertices(std::vector<float>& vertices, const glm::vec3& base,
+                               float radius, float height)
+{
+    const int segments = 12;
+    const glm::vec3 tip = base + glm::vec3(0.0f, height, 0.0f);
+    for (int i = 0; i < segments; ++i)
+    {
+        const float a0 = 2.0f * 3.14159265f * i / segments;
+        const float a1 = 2.0f * 3.14159265f * (i + 1) / segments;
+        const glm::vec3 edge0 = base + glm::vec3(radius * cosf(a0), 0.0f, radius * sinf(a0));
+        const glm::vec3 edge1 = base + glm::vec3(radius * cosf(a1), 0.0f, radius * sinf(a1));
+        const glm::vec3 triangle[] = { tip, edge1, edge0 };
+        for (const glm::vec3& point : triangle)
+            vertices.insert(vertices.end(), { point.x, point.y, point.z, 1.0f });
+    }
+}
+
+void DrawTorchFlames(float current_time)
+{
+    const float base_flicker = 0.94f + 0.06f * sinf(current_time * 12.0f)
+                                          * sinf(current_time * 7.0f);
+    for (size_t i = 0; i < g_TorchLights.size(); ++i)
+    {
+        const float phase = (float)i * 2.3f;
+        const float size_flicker = 1.0f + 0.07f * sinf(current_time * 9.0f + phase)
+                                                  * sinf(current_time * 5.3f + phase * 0.7f);
+        const float brightness = base_flicker
+                               * (0.97f + 0.03f * sinf(current_time * 13.0f + phase));
+
+        std::vector<float> outer_flame;
+        AppendConeVertices(outer_flame, g_TorchLights[i], 0.12f * size_flicker,
+                           0.38f * size_flicker);
+        glUniform1f(g_flame_intensity_uniform, brightness);
+        DrawFlat(outer_flame, GL_TRIANGLES, glm::vec4(1.0f, 0.24f, 0.025f, 1.0f), 10);
+
+        std::vector<float> inner_flame;
+        AppendConeVertices(inner_flame, g_TorchLights[i] + glm::vec3(0.0f, 0.015f, 0.0f),
+                           0.055f * size_flicker, 0.26f * size_flicker);
+        glUniform1f(g_flame_intensity_uniform, brightness * 1.04f);
+        DrawFlat(inner_flame, GL_TRIANGLES, glm::vec4(1.0f, 0.68f, 0.12f, 1.0f), 10);
+    }
 }
 
 // Acrescenta um retângulo no plano do chão (y = 0) como dois triângulos.
