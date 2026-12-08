@@ -1285,7 +1285,7 @@ int main(int argc, char* argv[])
             {
                 float pad = TextRendering_LineHeight(window);
                 TextRendering_PrintString(window,
-                    "WASD: move | arrows/left drag: turn | wheel: zoom | C: crouch | Space: hide",
+                    "WASD: move | Shift: run | arrows/drag: turn | Ctrl: crouch | Space: hide",
                     -1.0f + pad/10, 1.0f - pad, 1.0f);
                 TextRendering_PrintString(window,
                     "E: open chest/take staff | L: lantern | Q: look back | H: hide help",
@@ -3566,7 +3566,7 @@ void DrawMinimapAndEye(GLFWwindow* window, float delta_t)
 {
     int fb_w, fb_h;
     glfwGetFramebufferSize(window, &fb_w, &fb_h);
-    const int size = (int)(std::min(fb_w, fb_h) * 0.30f);
+    const int size = (int)(std::min(fb_w, fb_h) * 0.25f);
     const int x0 = fb_w - size - 12;
     const int y0 = fb_h - size - 44;
 
@@ -3666,15 +3666,16 @@ void DrawMinimapAndEye(GLFWwindow* window, float delta_t)
                  GL_TRIANGLES, glm::vec4(1.0f, 1.0f, 1.0f, 1.0f));
     }
 
-    // ---- Olho (à esquerda do minimapa), em coordenadas normalizadas:
+    // ---- Olho pequeno no centro da tela, em coordenadas normalizadas:
     // matrizes View e Projection identidade.
     bool seen = false;
     for (const Skeleton& sk : g_Skeletons) seen = seen || sk.sees_player;
     const float target = g_PlayerHidden ? 0.06f : (seen ? 1.0f : (g_Alert > 0.0f ? 0.7f : 0.4f));
     g_EyeOpenness += (target - g_EyeOpenness) * (1.0f - expf(-10.0f * delta_t));
 
-    const int eye_w = size / 2, eye_h = size / 4;
-    glViewport(x0 - eye_w - 10, y0 + size - eye_h, eye_w, eye_h);
+    const int eye_w = (int)(std::min(fb_w, fb_h) * 0.08f);
+    const int eye_h = (int)(std::min(fb_w, fb_h) * 0.04f);
+    glViewport((fb_w - eye_w) / 2, (fb_h - eye_h) / 2, eye_w, eye_h);
     const glm::mat4 identity = Matrix_Identity();
     glUniformMatrix4fv(g_view_uniform, 1, GL_FALSE, glm::value_ptr(identity));
     glUniformMatrix4fv(g_projection_uniform, 1, GL_FALSE, glm::value_ptr(identity));
