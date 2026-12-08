@@ -37,14 +37,14 @@ derrubados.
 
 | Tecla / mouse | Ação |
 |---|---|
-| **W A S D** | Andar (frente/trás na direção do ladrão, lados) |
+| **W A S D** | Andar (frente/trás na direção do ladrão, lados); segure **Shift** para correr |
 | **Setas ← →** ou **botão esquerdo + arrastar** | Virar o ladrão |
 | **Botão direito + arrastar** | Girar a câmera em volta do ladrão |
 | **Roda do mouse** | Distância da câmera (na câmera de mapa: zoom) |
-| **C** (segurar) | Agachar (mais lento, visto só de mais perto) |
+| **Ctrl** (segurar) | Agachar (mais lento, visto só de mais perto) |
 | **Espaço** | Esconder-se perto de baú, caixote ou barril (andar sai do esconderijo) |
 | **E** | Abrir o baú / pegar o cajado |
-| **L** | Usar a lanterna (3 usos) |
+| **L** | Usar a lanterna (3 usos; atinge esqueletos a até 15 unidades, mesmo fora do cone de visão deles; paredes bloqueiam) |
 | **Q** (segurar) | Olhar para trás (a câmera vai para a frente do ladrão) |
 | **M** | Câmera de mapa (vista de cima; arrastar move, roda dá zoom) |
 | **F** | Câmera livre (WASD voa, arrastar/setas olham, Espaço/Shift sobem/descem) |

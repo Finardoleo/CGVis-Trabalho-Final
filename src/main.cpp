@@ -239,7 +239,7 @@ glm::vec3 g_FreeCamPos = glm::vec3(0.0f);
 float     g_FreeCamYaw = 0.0f, g_FreeCamPitch = 0.0f;
 glm::vec3 g_LastCameraPos = glm::vec3(0.0f), g_LastCameraDir = glm::vec3(0.0f, 0.0f, 1.0f);
 const float FREE_CAM_SPEED      = 8.0f; // unidades por segundo
-const float FREE_CAM_TURN_SPEED = 1.8f; // rad/s (setas)
+const float FREE_CAM_TURN_SPEED = 2.4f; // rad/s (setas)
 
 // Direção de visão da câmera livre a partir dos ângulos (coordenadas esféricas).
 glm::vec3 FreeCameraDirection()
@@ -264,6 +264,7 @@ const float PLAYER_MODEL_YAW_OFFSET = 0.0f; // o ladrão já olha para +Z
 
 const float PLAYER_SPEED        = 3.5f; // unidades por segundo
 const float PLAYER_SPEED_CROUCH = 1.5f;
+const float PLAYER_SPEED_SPRINT_MULTIPLIER = 1.75f;
 const float PLAYER_HALF_SIZE    = 0.4f;  // meia largura da caixa de colisão
 const float PLAYER_HEIGHT       = 1.6f;
 const float PLAYER_MODEL_SCALE  = 0.72f; // o modelo do ladrão tem 2.24 de altura
@@ -432,8 +433,9 @@ void ResetGame();
 
 // Baú ('B' no mapa): com E, o jogador encontra uma lanterna mágica com
 // LANTERN_CHARGES usos. Com L, a lanterna solta um clarão que derruba os
-// esqueletos próximos (que estejam à vista) por STUN_TIME segundos. Perto do
-// fim desse tempo, o espectro aparece sobre o esqueleto caído e o ressuscita.
+// esqueletos próximos, sem depender de eles verem o jogador, por STUN_TIME
+// segundos. Paredes bloqueiam o clarão. Perto do fim, o espectro aparece sobre
+// o esqueleto caído e o ressuscita.
 AABB  g_ChestBox;
 bool  g_HasChest = false, g_ChestOpened = false;
 int   g_LanternCharges = 0;
@@ -441,7 +443,7 @@ float g_FlashTimer = 0.0f;   // > 0 enquanto o clarão da lanterna está aceso
 float g_MessageTimer = 0.0f; // > 0 enquanto a mensagem do baú aparece
 bool  g_LanternPressed = false;
 const int   LANTERN_CHARGES = 3;
-const float LANTERN_RADIUS  = 7.0f;
+const float LANTERN_RADIUS  = 15.0f;
 const float FLASH_DURATION  = 0.6f;
 const float STUN_TIME       = 8.0f;
 const float REVIVE_TIME     = 2.0f; // últimos segundos: o espectro aparece
@@ -3779,7 +3781,8 @@ void UpdatePlayer(GLFWwindow* window, float delta_t)
     if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) direction += right;
     if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) direction -= right;
 
-    g_PlayerCrouching = (glfwGetKey(window, GLFW_KEY_C) == GLFW_PRESS);
+    g_PlayerCrouching = glfwGetKey(window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS ||
+                        glfwGetKey(window, GLFW_KEY_RIGHT_CONTROL) == GLFW_PRESS;
     g_LookBack        = (glfwGetKey(window, GLFW_KEY_Q) == GLFW_PRESS);
 
     if (glm::length(direction) < 1e-5f)
@@ -3788,7 +3791,11 @@ void UpdatePlayer(GLFWwindow* window, float delta_t)
     g_PlayerMoving = true;
     direction = glm::normalize(direction);
 
-    const float speed = g_PlayerCrouching ? PLAYER_SPEED_CROUCH : PLAYER_SPEED;
+    const bool sprinting = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
+                           glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
+    float speed = g_PlayerCrouching ? PLAYER_SPEED_CROUCH : PLAYER_SPEED;
+    if (sprinting)
+        speed *= PLAYER_SPEED_SPRINT_MULTIPLIER;
     const glm::vec3 step = direction * speed * delta_t;
 
     // Movemos um eixo de cada vez. Assim, ao bater numa parede na diagonal, o
