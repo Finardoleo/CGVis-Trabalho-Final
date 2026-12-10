@@ -4,6 +4,8 @@ Trabalho final de **Computação Gráfica e Visualização I (INF01047) — INF/
 
 **Integrantes:** Fábio (`fccieslak`) e Leonardo Greco Fin (`Finardoleo`).
 
+[Vídeo final de demonstração (YouTube, não listado)](https://youtu.be/ILMi2JyIj9k)
+
 ![Ladrão no corredor, com o minimapa e o olho de visibilidade no canto](images/readme/corredor.jpg)
 
 ## O jogo
@@ -50,7 +52,7 @@ derrubados.
 | **F** | Câmera livre (WASD voa, arrastar/setas olham, Espaço/Shift sobem/descem) |
 | **H** | Mostrar/ocultar a ajuda |
 | **ENTER** | Jogar de novo (na tela final) |
-| **ESC** | Sair |
+| **ESC** | Pausar/retomar; no menu, escolha “Sair do jogo” para fechar |
 
 ## Compilação e execução
 
