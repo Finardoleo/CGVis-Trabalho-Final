@@ -144,3 +144,6 @@ afetado seu desenho.
 
 > Resultado: desenho sólido do minimapa separado do shader de desvanecimento do cone de visão.
 
+**26.** Faça com que, ao apertar a tecla ESC, o jogo inteiro pause e abra um pequeno meu de pause, o jogo é para ainda ser visível mas estár com um efeito de blur enquanto duas opções aparece "Voltar" e "Sair", ao apertar "Sair" o jogo fecha, ao apertar "Voltar" ou clicar ESC outra vez o jogo despausa.
+
+> Resultado: tela de pause implementada com os botões “Voltar ao jogo” e “Sair do jogo”.

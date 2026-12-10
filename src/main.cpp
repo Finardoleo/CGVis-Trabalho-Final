@@ -156,6 +156,8 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mode
 void MouseButtonCallback(GLFWwindow* window, int button, int action, int mods);
 void CursorPosCallback(GLFWwindow* window, double xpos, double ypos);
 void ScrollCallback(GLFWwindow* window, double xoffset, double yoffset);
+void InitializePauseMenu();
+void DrawPauseMenu(GLFWwindow* window);
 
 // Definimos uma estrutura que armazenará dados necessários para renderizar
 // cada objeto da cena virtual.
@@ -207,6 +209,14 @@ float g_PlayerYaw     = 0.0f;                         // Rotação em Y
 bool  g_PlayerCrouching = false;
 bool  g_TopDownCamera = false;                        // Tecla M alterna
 bool  g_DungeonMode   = false;                        // false = cena antiga (--lab)
+bool  g_IsPaused      = false;
+double g_PauseStartedAt = 0.0;
+double g_TotalPausedDuration = 0.0;
+GLuint g_PauseProgram = 0;
+GLuint g_PauseVao = 0;
+GLuint g_PauseTexture = 0;
+int g_PauseTextureWidth = 0;
+int g_PauseTextureHeight = 0;
 
 // Câmera em 3ª pessoa: fica atrás do jogador, a uma distância
 // g_CameraDistance e elevada pelo ângulo g_CameraPhi. A posição é suavizada
@@ -612,6 +622,182 @@ GLint g_fog_color_uniform;
 // Número de texturas carregadas pela função LoadTextureImage()
 GLuint g_NumLoadedTextures = 0;
 
+GLuint CompilePauseShader(GLenum type, const char* source)
+{
+    GLuint shader = glCreateShader(type);
+    glShaderSource(shader, 1, &source, NULL);
+    glCompileShader(shader);
+
+    GLint success = GL_FALSE;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
+    if (!success)
+    {
+        GLint log_length = 0;
+        glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &log_length);
+        std::vector<char> log(std::max(1, log_length));
+        glGetShaderInfoLog(shader, log_length, NULL, log.data());
+        fprintf(stderr, "Erro ao compilar shader do menu de pause: %s\n", log.data());
+        glDeleteShader(shader);
+        throw std::runtime_error("Falha ao compilar shader do menu de pause.");
+    }
+
+    return shader;
+}
+
+void InitializePauseMenu()
+{
+    const char* vertex_source = R"(
+        #version 330 core
+        out vec2 texcoords;
+        void main()
+        {
+            vec2 position = gl_VertexID == 0 ? vec2(-1.0, -1.0)
+                          : gl_VertexID == 1 ? vec2( 3.0, -1.0)
+                                             : vec2(-1.0,  3.0);
+            texcoords = position * 0.5 + 0.5;
+            gl_Position = vec4(position, 0.0, 1.0);
+        }
+    )";
+    const char* fragment_source = R"(
+        #version 330 core
+        in vec2 texcoords;
+        out vec4 color;
+        uniform sampler2D screenTexture;
+        uniform vec2 texelSize;
+        uniform vec2 mouseUV;
+
+        void main()
+        {
+            float weights[5] = float[5](1.0, 4.0, 6.0, 4.0, 1.0);
+            vec3 blurred = vec3(0.0);
+            for (int y = -2; y <= 2; ++y)
+                for (int x = -2; x <= 2; ++x)
+                    blurred += texture(screenTexture, texcoords + vec2(x, y) * texelSize).rgb
+                             * weights[x + 2] * weights[y + 2];
+            vec3 result = blurred / 256.0 * 0.52;
+
+            bool panel = texcoords.x > 0.35 && texcoords.x < 0.65
+                      && texcoords.y > 0.29 && texcoords.y < 0.71;
+            if (panel)
+                result = mix(result, vec3(0.055, 0.075, 0.095), 0.96);
+
+            bool backButton = texcoords.x > 0.39 && texcoords.x < 0.61
+                           && texcoords.y > 0.49 && texcoords.y < 0.58;
+            bool exitButton = texcoords.x > 0.39 && texcoords.x < 0.61
+                           && texcoords.y > 0.36 && texcoords.y < 0.45;
+            bool hovering = mouseUV.x > 0.39 && mouseUV.x < 0.61
+                         && ((backButton && mouseUV.y > 0.49 && mouseUV.y < 0.58)
+                          || (exitButton && mouseUV.y > 0.36 && mouseUV.y < 0.45));
+            if (backButton || exitButton)
+                result = mix(result, hovering ? vec3(0.22, 0.35, 0.28)
+                                              : vec3(0.12, 0.17, 0.19), 0.98);
+
+            color = vec4(result, 1.0);
+        }
+    )";
+
+    GLuint vertex_shader = CompilePauseShader(GL_VERTEX_SHADER, vertex_source);
+    GLuint fragment_shader = CompilePauseShader(GL_FRAGMENT_SHADER, fragment_source);
+    g_PauseProgram = glCreateProgram();
+    glAttachShader(g_PauseProgram, vertex_shader);
+    glAttachShader(g_PauseProgram, fragment_shader);
+    glLinkProgram(g_PauseProgram);
+    glDeleteShader(vertex_shader);
+    glDeleteShader(fragment_shader);
+
+    GLint success = GL_FALSE;
+    glGetProgramiv(g_PauseProgram, GL_LINK_STATUS, &success);
+    if (!success)
+    {
+        GLint log_length = 0;
+        glGetProgramiv(g_PauseProgram, GL_INFO_LOG_LENGTH, &log_length);
+        std::vector<char> log(std::max(1, log_length));
+        glGetProgramInfoLog(g_PauseProgram, log_length, NULL, log.data());
+        fprintf(stderr, "Erro ao vincular shader do menu de pause: %s\n", log.data());
+        glDeleteProgram(g_PauseProgram);
+        g_PauseProgram = 0;
+        throw std::runtime_error("Falha ao vincular shader do menu de pause.");
+    }
+
+    glGenVertexArrays(1, &g_PauseVao);
+    glGenTextures(1, &g_PauseTexture);
+    GLint previous_active_texture;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &previous_active_texture);
+    glActiveTexture(GL_TEXTURE6);
+    GLint previous_texture_binding;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous_texture_binding);
+    glBindTexture(GL_TEXTURE_2D, g_PauseTexture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, previous_texture_binding);
+    glActiveTexture(previous_active_texture);
+}
+
+void DrawPauseMenu(GLFWwindow* window)
+{
+    int width, height, window_width, window_height;
+    glfwGetFramebufferSize(window, &width, &height);
+    glfwGetWindowSize(window, &window_width, &window_height);
+    if (width <= 0 || height <= 0 || window_width <= 0 || window_height <= 0)
+        return;
+
+    const GLboolean depth_test_was_enabled = glIsEnabled(GL_DEPTH_TEST);
+    const GLboolean cull_face_was_enabled = glIsEnabled(GL_CULL_FACE);
+    GLint previous_active_texture;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &previous_active_texture);
+    glActiveTexture(GL_TEXTURE6);
+    GLint previous_texture_binding;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous_texture_binding);
+    glBindTexture(GL_TEXTURE_2D, g_PauseTexture);
+    if (width != g_PauseTextureWidth || height != g_PauseTextureHeight)
+    {
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0,
+                     GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        g_PauseTextureWidth = width;
+        g_PauseTextureHeight = height;
+    }
+    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+
+    double cursor_x, cursor_y;
+    glfwGetCursorPos(window, &cursor_x, &cursor_y);
+    const glm::vec2 mouse_uv((float)(cursor_x / window_width),
+                             1.0f - (float)(cursor_y / window_height));
+
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glUseProgram(g_PauseProgram);
+    glUniform1i(glGetUniformLocation(g_PauseProgram, "screenTexture"), 6);
+    glUniform2f(glGetUniformLocation(g_PauseProgram, "texelSize"),
+                1.0f / width, 1.0f / height);
+    glUniform2f(glGetUniformLocation(g_PauseProgram, "mouseUV"),
+                mouse_uv.x, mouse_uv.y);
+    glBindVertexArray(g_PauseVao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glBindVertexArray(0);
+    glUseProgram(0);
+
+    glBindTexture(GL_TEXTURE_2D, previous_texture_binding);
+    glActiveTexture(previous_active_texture);
+
+    const float char_width = TextRendering_CharWidth(window);
+    TextRendering_SetColor(0.95f, 0.95f, 0.9f);
+    const std::string resume_label = "Voltar ao jogo";
+    const std::string exit_label = "Sair do jogo";
+    TextRendering_PrintString(window, "PAUSADO", -7.0f * char_width, 0.23f, 2.0f);
+    TextRendering_PrintString(window, resume_label,
+        -(float)resume_label.size() * char_width * 1.5f / 2.0f, 0.035f, 1.5f);
+    TextRendering_PrintString(window, exit_label,
+        -(float)exit_label.size() * char_width * 1.5f / 2.0f, -0.16f, 1.5f);
+    TextRendering_SetColor(1.0f, 1.0f, 1.0f);
+
+    if (depth_test_was_enabled)
+        glEnable(GL_DEPTH_TEST);
+    if (cull_face_was_enabled)
+        glEnable(GL_CULL_FACE);
+}
+
 int main(int argc, char* argv[])
 {
     // A masmorra é a cena padrão. Para ver a cena antiga do laboratório (esfera,
@@ -782,6 +968,7 @@ int main(int argc, char* argv[])
     TextRendering_Init();
     if (dungeon_preview)
         TextRendering_SetColor(1.0f, 1.0f, 1.0f); // texto branco sobre fundo escuro
+    InitializePauseMenu();
 
     // Habilitamos o Z-buffer. Veja slides 104-116 do documento Aula_09_Projecoes.pdf.
     glEnable(GL_DEPTH_TEST);
@@ -800,13 +987,17 @@ int main(int argc, char* argv[])
         // Tempo decorrido desde o quadro anterior (delta t). Toda movimentação é
         // multiplicada por delta_t, para que a velocidade seja a mesma
         // independentemente da quantidade de quadros por segundo (FPS).
-        float current_time = (float)glfwGetTime();
+        const double wall_time = glfwGetTime();
+        float current_time = (float)((g_IsPaused ? g_PauseStartedAt : wall_time)
+                                     - g_TotalPausedDuration);
         float delta_t = current_time - prev_time;
         prev_time = current_time;
+        if (g_IsPaused || delta_t < 0.0f)
+            delta_t = 0.0f;
         if (delta_t > 0.1f) // evita "saltos" caso a janela fique parada por um tempo
             delta_t = 0.1f;
 
-        if (dungeon_preview)
+        if (dungeon_preview && !g_IsPaused)
         {
             if (g_GameState == PLAYING)
             {
@@ -1256,14 +1447,14 @@ int main(int argc, char* argv[])
             model = Matrix_Translate(-1.0f,0.0f,0.0f)
                   * Matrix_Rotate_Z(0.6f)
                   * Matrix_Rotate_X(0.2f)
-                  * Matrix_Rotate_Y(g_AngleY + (float)glfwGetTime() * 0.1f);
+                  * Matrix_Rotate_Y(g_AngleY + current_time * 0.1f);
             glUniformMatrix4fv(g_model_uniform, 1 , GL_FALSE , glm::value_ptr(model));
             glUniform1i(g_object_id_uniform, SPHERE);
             DrawVirtualObject("the_sphere");
 
             // Desenhamos o modelo do coelho
             model = Matrix_Translate(1.0f,0.0f,0.0f)
-                  * Matrix_Rotate_X(g_AngleX + (float)glfwGetTime() * 0.1f);
+                  * Matrix_Rotate_X(g_AngleX + current_time * 0.1f);
             glUniformMatrix4fv(g_model_uniform, 1 , GL_FALSE , glm::value_ptr(model));
             glUniform1i(g_object_id_uniform, BUNNY);
             DrawVirtualObject("the_bunny");
@@ -1396,6 +1587,8 @@ int main(int argc, char* argv[])
         // Imprimimos na tela informação sobre o número de quadros renderizados
         // por segundo (frames per second).
         TextRendering_ShowFramesPerSecond(window);
+        if (g_IsPaused)
+            DrawPauseMenu(window);
 
         // O framebuffer onde OpenGL executa as operações de renderização não
         // é o mesmo que está sendo mostrado para o usuário, caso contrário
@@ -2037,6 +2230,33 @@ double g_LastCursorPosX, g_LastCursorPosY;
 // Função callback chamada sempre que o usuário aperta algum dos botões do mouse
 void MouseButtonCallback(GLFWwindow* window, int button, int action, int mods)
 {
+    if (g_IsPaused)
+    {
+        if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS)
+        {
+            double cursor_x, cursor_y;
+            int width, height;
+            glfwGetCursorPos(window, &cursor_x, &cursor_y);
+            glfwGetWindowSize(window, &width, &height);
+            if (width > 0 && height > 0)
+            {
+                const float x = 2.0f * (float)(cursor_x / width) - 1.0f;
+                const float y = 1.0f - 2.0f * (float)(cursor_y / height);
+                if (fabsf(x) < 0.22f && y > -0.02f && y < 0.16f)
+                {
+                    g_TotalPausedDuration += glfwGetTime() - g_PauseStartedAt;
+                    g_IsPaused = false;
+                }
+                else if (fabsf(x) < 0.22f && y > -0.28f && y < -0.10f)
+                    glfwSetWindowShouldClose(window, GLFW_TRUE);
+            }
+        }
+        g_LeftMouseButtonPressed = false;
+        g_RightMouseButtonPressed = false;
+        g_MiddleMouseButtonPressed = false;
+        return;
+    }
+
     if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS)
     {
         // Se o usuário pressionou o botão esquerdo do mouse, guardamos a
@@ -2092,6 +2312,9 @@ void MouseButtonCallback(GLFWwindow* window, int button, int action, int mods)
 // cima da janela OpenGL.
 void CursorPosCallback(GLFWwindow* window, double xpos, double ypos)
 {
+    if (g_IsPaused)
+        return;
+
     // Abaixo executamos o seguinte: caso o botão esquerdo do mouse esteja
     // pressionado, computamos quanto que o mouse se movimento desde o último
     // instante de tempo, e usamos esta movimentação para atualizar os
@@ -2205,6 +2428,9 @@ void CursorPosCallback(GLFWwindow* window, double xpos, double ypos)
 // Função callback chamada sempre que o usuário movimenta a "rodinha" do mouse.
 void ScrollCallback(GLFWwindow* window, double xoffset, double yoffset)
 {
+    if (g_IsPaused)
+        return;
+
     // Na câmera de mapa, a roda controla a altura (zoom do mapa).
     if (g_DungeonMode && g_TopDownCamera)
     {
@@ -2242,9 +2468,23 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     Correcao_KeyCallback(key, action, mod);
     // =======================
 
-    // Se o usuário pressionar a tecla ESC, fechamos a janela.
     if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
-        glfwSetWindowShouldClose(window, GL_TRUE);
+    {
+        if (g_IsPaused)
+            g_TotalPausedDuration += glfwGetTime() - g_PauseStartedAt;
+        else
+            g_PauseStartedAt = glfwGetTime();
+        g_IsPaused = !g_IsPaused;
+        g_LeftMouseButtonPressed = false;
+        g_RightMouseButtonPressed = false;
+        g_MiddleMouseButtonPressed = false;
+        return;
+    }
+
+    if (g_IsPaused)
+        return;
+
+    // O ESC abre/fecha o menu; para encerrar o jogo, use a opção "Sair".
 
     // O código abaixo implementa a seguinte lógica:
     //   Se apertar tecla X       então g_AngleX += delta;
