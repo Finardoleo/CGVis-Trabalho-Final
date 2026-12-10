@@ -94,6 +94,8 @@ porque os modelos, as texturas e os shaders são lidos por caminhos relativos
 (`../../data/...` e `../../src/...`). Os comandos `make run`,
 `make -f Makefile.macOS run` e o botão ▶ do VS Code já fazem isso.
 
+NENHUM ARQUIVO EXTRA É NECESSÁRIO.
+
 ## Requisitos e onde estão no código
 
 | Requisito | Implementação |
@@ -168,6 +170,26 @@ vista de cima) e o HUD com minimapa e olho. Na implementação:
 - além do pedido, há uma **câmera livre** (tecla F), o **chão brilhante**
   (glossy) e a **névoa**.
 
+## Contribuições de cada integrante
+
+Leonardo:
+  - Preview dos modelos, iluminação, câmera, movimentação, colissão, esqueletos e suas curvas de Bézier, mecânica da visão dos esqueletos, efeito gloosy, layout do mapa, documentação, pequenas mudanças ou ajustes de controles e iluinação, esfera verda na cintura do personagem, tochas.
+
+Fábio:
+  - Spec, câmera, movimentação, colissão, esqueletos e suas curvas de Bézier, mecânica da visão dos esqueletos, elementos do mapa e final do jogo, compilação macOS, minimapa, poeira, baú e lanterna.
+
+## Uso de ferramentas de IA
+
+**Ferramentas usadas:** Claude (Anthropic) e GitHub Copilot.
+
+A IA foi usada de maneira geral ao longo do trabalho, seja para fazer pequenos ajustes, gerar ou revisar código, ou até mesmo para fornecer sugestões quanto ao desenvolvimento do trabalho, quando necessário. Nesse aspecto, o Claude foi usado principalmente na tomada de decisões técnicas, enquanto o GitHub CoPilot foi utilizado principalmente para gerar código.
+
+A IA potencializou o nosso rendimento tanto positiva quanto negativamente. Isto é, quando nós mesmos não tínhamos muita noção de como fazer algo, naturalmente explicávamos de uma forma menos técnica e mais abstrata, o que causava resultados imprevisíveis. Assim, muito tempo foi perdido ao tentar explicar para a IA algo visual como se ela fosse uma pessoa. Entretanto, nos casos em que sabíamos o que queríamos, era extremamente fácil utilizar a IA. Um exemplo foi a esfera verde na cintura do personagem: talvez, se o prompt fosse "adiciona uma bola verde que brilha na cintura do personagem", o resultado não fosse bom, mas, ao explicar como queríamos adicionar uma esfera em relação ao sistema de coordenadas do jogador e como posicioná-la, conseguimos quase de imediato o resultado desejado. Portanto, a IA era uma representação do nosso conhecimento: se sabíamos o que queríamos e qual era a teoria, utilizar a IA tornava o processo indolor e rápido. Entretanto, ao tentar usá-la sem conhecimentos técnicos, perdíamos muito tempo até conseguir um bom resultado. 
+
+O uso de IA foi documentado no histórico de commits na forma "IA: [mensagem de commit]".
+
+Os prompts principais podem ser encontrados em `prompt.md` no repositório.
+
 ## Estrutura do código
 
 | Arquivo | Conteúdo |
@@ -191,3 +213,4 @@ Todos os modelos 3D e texturas da masmorra e dos personagens são de
 [Character Pack: Skeletons](https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0).
 Os personagens, originalmente em glTF, foram convertidos para `.obj` numa pose
 fixa. Os detalhes estão em `data/FONTES.txt`.
+
